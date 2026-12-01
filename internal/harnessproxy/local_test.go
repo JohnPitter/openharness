@@ -112,6 +112,50 @@ func TestLocalServesTheHarnessUnderTheSecretPrefix(t *testing.T) {
 	}
 }
 
+// The harness's OAuth routes (`/dsh-llm-*/oauth/login`) sit behind the same
+// Host/Origin fence as `/api`: a POST from the iframe carries the proxy's
+// Origin and must reach the harness with the harness's own Origin, the
+// session cookie and its body intact.
+func TestLocalRewritesOriginOnPostUnderThePrefix(t *testing.T) {
+	var gotOrigin, gotCookie, gotPath, gotBody string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("token") == launch {
+			http.SetCookie(w, &http.Cookie{Name: "dsh-auth-test", Value: "signed", Path: "/"})
+			http.Redirect(w, r, "./", http.StatusFound)
+			return
+		}
+		gotOrigin, gotPath = r.Header.Get("Origin"), r.URL.Path
+		if c, err := r.Cookie("dsh-auth-test"); err == nil {
+			gotCookie = c.Value
+		}
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(backend.Close)
+	l, err := StartLocal(backend.URL + "/?token=" + launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(l.Close)
+	parsed, _ := url.Parse(l.URL)
+
+	req, _ := http.NewRequest(http.MethodPost, l.URL+"dsh-llm-pi-ai/oauth/login", strings.NewReader(`{"provider":"claude-code"}`))
+	req.Header.Set("Origin", "http://"+parsed.Host)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("post: %d", res.StatusCode)
+	}
+	if gotOrigin != backend.URL || gotCookie != "signed" || gotPath != "/dsh-llm-pi-ai/oauth/login" || gotBody != `{"provider":"claude-code"}` {
+		t.Fatalf("forwarded origin=%q cookie=%q path=%q body=%q", gotOrigin, gotCookie, gotPath, gotBody)
+	}
+}
+
 func TestLocalForwardsWebSocketUpgradesUnderThePrefix(t *testing.T) {
 	backend := fakeHarness(t)
 	l, err := StartLocal(backend.URL + "/?token=" + launch)
