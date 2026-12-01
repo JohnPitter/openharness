@@ -1,5 +1,7 @@
 /**
  * Same-origin HTTP client for Settings → Models Sign in.
+ * Requests resolve against `document.baseURI`, so they keep working when the
+ * page is served under a path prefix (the OpenHarness shell's local proxy).
  * pi-ai routes (Claude Code, Codex) live under {@link OAUTH_HTTP_PREFIX};
  * Cursor lives under {@link CURSOR_OAUTH_HTTP_PREFIX}. Status merges both.
  * @module dsh-client-ui-settings-models/oauth-client
@@ -36,6 +38,17 @@ function prefixFor(provider: string): string {
   return provider === 'cursor' ? CURSOR_OAUTH_HTTP_PREFIX : OAUTH_HTTP_PREFIX
 }
 
+/**
+ * Resolve a host route against the page's document base, like the Connection
+ * socket does: the shell may serve the harness under a path prefix
+ * (`http://127.0.0.1:<port>/<secret>/`), where a root-absolute URL would miss it.
+ * @param route - absolute host route such as `/dsh-llm-pi-ai/oauth/status`.
+ */
+function routeUrl(route: string): string {
+  const relative = route.slice(1)
+  return typeof document === 'undefined' ? route : new URL(relative, document.baseURI).href
+}
+
 async function parse(response: Response): Promise<OauthStatusSnapshot> {
   const body: unknown = await response.json()
   if (typeof body !== 'object' || body === null) throw new Error('oauth: empty response')
@@ -49,7 +62,7 @@ async function parse(response: Response): Promise<OauthStatusSnapshot> {
 
 async function fetchOne(prefix: string): Promise<OauthStatusSnapshot | undefined> {
   try {
-    const response = await fetch(`${prefix}/status`, { cache: 'no-store' })
+    const response = await fetch(routeUrl(`${prefix}/status`), { cache: 'no-store' })
     if (response.status === 404) return undefined
     return await parse(response)
   } catch {
@@ -75,7 +88,7 @@ export async function startOauthLogin(
   provider: string,
   method?: string,
 ): Promise<OauthStatusSnapshot> {
-  const response = await fetch(`${prefixFor(provider)}/login`, {
+  const response = await fetch(routeUrl(`${prefixFor(provider)}/login`), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ provider, ...method === undefined ? {} : { method } }),
@@ -85,7 +98,7 @@ export async function startOauthLogin(
 
 /** Drop stored OAuth tokens for one route. */
 export async function logoutOauth(provider: string): Promise<OauthStatusSnapshot> {
-  const response = await fetch(`${prefixFor(provider)}/logout`, {
+  const response = await fetch(routeUrl(`${prefixFor(provider)}/logout`), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ provider }),

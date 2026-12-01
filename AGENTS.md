@@ -192,6 +192,13 @@ Codex também oferece device code se a porta 1455 estiver ocupada. Tokens ficam
 em `$DSH_HOME/pi-ai-oauth.json` e o pi-ai faz refresh no request. HTTP:
 `GET/POST /dsh-llm-pi-ai/oauth/{status,login,logout}`. Cursor usa o mesmo
 padrão de botões no card, contra `GET/POST /dsh-llm-cursor/oauth/{status,login,logout}`.
+O cliente (`ui-settings-models/src/client/oauth-client.ts`) resolve essas rotas
+**relativas a `document.baseURI`** (como o socket da Connection): no shell o
+iframe vive em `127.0.0.1:<porta>/<segredo>/` e um caminho absoluto `/dsh-llm-*`
+cai no 404 do portão do `harnessproxy` — o card some com o Sign in. O proxy
+reescreve Host/Origin em todo método (POST incluso), então a cerca aceita.
+Quem abre o browser do login é o host (`start ""` no pi-ai, `openInBrowser` no
+Cursor); o link do card é só fallback.
 
 Para mudanças só de UI basta `build:lib:client` + web (com os env de marca
 acima). A face host do tsdown no Windows não expande o glob
