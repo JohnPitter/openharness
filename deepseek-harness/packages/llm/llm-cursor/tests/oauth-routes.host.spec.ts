@@ -99,7 +99,8 @@ async function boot(): Promise<{ ctx: Context; origin: string; cookie: string }>
   const idle = [...ctx.loader.entries()].filter(entry => entry.fiber === undefined && !entry.disabled)
   expect(idle.map(entry => entry.options.name)).toEqual([])
   const origin = `http://127.0.0.1:${String(ctx.webServer.port)}`
-  const auth = await BrowserAuth.create(ctx[Context.root], ctx.credentials, 30)
+  // `ctx` is the root this test created, so it is the context the token is minted on.
+  const auth = await BrowserAuth.create(ctx, ctx.credentials, 30)
   const exchange = await fetch(auth.authenticatedUrl(origin), { redirect: 'manual' })
   const cookie = exchange.headers.get('set-cookie')?.split(';', 1)[0]
   if (cookie === undefined) throw new Error('the launch token did not mint a cookie')
