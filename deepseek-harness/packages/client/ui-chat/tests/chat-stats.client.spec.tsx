@@ -9,7 +9,9 @@ import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-tes
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
-import { ActivityPill, UsagePill, deriveStats, formatDuration, type StatPillProps } from '../src/client/chat/StatsPills.tsx'
+import {
+  ActivityPill, SessionStatsDetail, UsagePill, deriveStats, formatDuration, type StatPillProps,
+} from '../src/client/chat/StatsPills.tsx'
 import { formatTokens } from '../src/client/chat/token-format.ts'
 import { en, zh } from '../src/client/locale.ts'
 import { chatSnapshotFixture } from './chat-snapshot-fixture.client.ts'
@@ -551,5 +553,55 @@ describe('composer stats pills', () => {
     act(() => { set({ partial: { turn: 1, step: 2, blocks: [{ kind: 'text', text: 'a' }] } }) })
     act(() => { set({ partial: { turn: 1, step: 2, blocks: [{ kind: 'text', text: 'ab' }] } }) })
     expect(renders).toBe(before)
+  })
+})
+
+describe('status-row session statistics section', () => {
+  const CLASSES = { section: 'section', title: 'title', titleValue: 'value', rule: 'rule', rows: 'rows', note: 'note' }
+  const USAGE = { uncachedInputTokens: 10_000, outputTokens: 5_000, cacheReadTokens: 90_000, cacheWriteTokens: 0 }
+
+  function detail(nodes: AssistantMessageNode[], values: Record<string, unknown>) {
+    const { source } = makeSource({ nodes })
+    return render(
+      <SessionStatsDetail
+        usePerformanceUsage={selector => selector('compact')}
+        useChat={bindSnapshotSelector(source)}
+        useProjection={(key: string) => values[key]}
+        t={tEn}
+        classes={CLASSES}
+      />,
+    )
+  }
+
+  it('shows counts, speed, token total, and cache hit together, even in the compact pill mode', () => {
+    const step: AssistantMessageNode = {
+      ...assistant(1, 1, { outputTokens: 60 }),
+      timing: { stepStartTime: 1_000, firstTokenTime: 1_800, completedTime: 4_800 },
+    }
+    const view = detail([step], { tokenUsage: USAGE })
+    const section = view.container.querySelector('[data-status-detail="session"]')!
+    expect(section.querySelector('.title')?.textContent).toBe(`${en['stats.dialog.title']}1 turns 1 steps`)
+    expect([...section.querySelectorAll('dt')].map(cell => cell.textContent)).toEqual([
+      en['stats.dialog.speed'], en['stats.dialog.usageTitle'], en['message.turnUsage.cacheHit'],
+    ])
+    expect([...section.querySelectorAll('dd')].map(cell => cell.textContent)).toEqual([
+      '20 tok/s', `${formatTokens(105_000, tEn)} tok`, '90%',
+    ])
+  })
+
+  it('drops the rows a session has no figure for, and renders nothing before the first step', () => {
+    const view = detail([assistant(1, 1)], {})
+    expect(view.container.querySelectorAll('dt')).toHaveLength(0)
+    expect(view.container.textContent).toContain('1 turns 1 steps')
+    view.unmount()
+    expect(detail([], {}).container.textContent).toBe('')
+    expect(detail([], { tokenUsage: { uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } })
+      .container.textContent).toBe('')
+  })
+
+  it('shows token rows without counts for a billed session whose window holds no step', () => {
+    const view = detail([], { tokenUsage: USAGE })
+    expect(view.container.querySelector('.value')).toBeNull()
+    expect(view.container.textContent).toContain(en['stats.dialog.usageTitle'])
   })
 })

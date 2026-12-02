@@ -38,7 +38,7 @@ const ROWS = [
  * @param t - Conversation locale seat with shared compact-number templates.
  * @returns Compact localized count using K or M when needed.
  */
-function formatTokens(value: number, t: ComposerBarProps['t']): string {
+export function formatTokens(value: number, t: ComposerBarProps['t']): string {
   const scaled = (candidate: number): string => candidate >= 100
     ? String(Math.round(candidate))
     : String(Math.round(candidate * 10) / 10)
@@ -55,9 +55,14 @@ export interface ContextMeterProps {
   center?: ReactNode
   /** The owning bar's application-document portal, which holds the breakdown panel. */
   Portal: ReturnType<ComposerBarProps['useDocumentPortal']>
+  /**
+   * Show the trigger's own reading tooltip (default true). The docked composer
+   * turns it off: its status-row popover already carries the same reading.
+   */
+  tooltip?: boolean
 }
 
-export function ContextMeter({ useProjection, t, Portal, center }: ContextMeterProps) {
+export function ContextMeter({ useProjection, t, Portal, center, tooltip = true }: ContextMeterProps) {
   const pressure = useProjection('contextPressure')
   const breakdown = useProjection('contextBreakdown')
   const [open, setOpen] = useState(false)
@@ -99,7 +104,7 @@ export function ContextMeter({ useProjection, t, Portal, center }: ContextMeterP
 
   return (
     <span ref={rootRef} style={{ anchorName }} className={css.root}>
-      <Tooltip label={t('context.aria', { percent: reading })} side="top" delayMs={200} disabled={open} portal>
+      <Tooltip label={t('context.aria', { percent: reading })} side="top" delayMs={200} disabled={open || !tooltip} portal>
         <button
           type="button"
           className={css.trigger}

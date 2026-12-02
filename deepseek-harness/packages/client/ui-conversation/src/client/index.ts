@@ -95,6 +95,7 @@ export type {
   ConversationStore, ConvViewOwnerProps, ConvViewProps, EmptyWorkspaceOwnerProps,
   HeroAgentPresetOwnerProps, HeroBrandMarkOwnerProps, HeroFrameOwnerProps, InputControlOwnerProps, InputPlaceholderOwnerProps, InputZone,
   MessageImageLabels, MessageImageLoader, MessageImageSource, MessageImagesContentInput, MessageImagesOwnerProps, UseConversation,
+  MeterDetailClasses, MeterDetailOwnerProps, MeterSummaryOwnerProps,
   UserTextInput, UserTextInjected, UserTextNodeOwnerProps, UserTextNodeProps,
   WorkspaceSelectedHandler, WorkspaceSessionAdopter,
   UseConversationViews,

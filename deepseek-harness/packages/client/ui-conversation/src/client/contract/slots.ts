@@ -332,6 +332,20 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      */
     'conversation.input.meterCenter': { kind: 'single'; scope: 'session' }
     /**
+     * OpenHarness: a compact labelled reading right after the context meter's
+     * percentage (the account-quota lead window, `0% weekly`). Non-interactive
+     * text; the status-row popover carries the detail.
+     */
+    'conversation.input.meterSummary': { kind: 'single'; scope: 'session'; owner: MeterSummaryOwnerProps }
+    /**
+     * OpenHarness: sections of the composer status-row popover, shown on hover
+     * or keyboard focus anywhere on the dock row, after the built-in Context
+     * section (account quota, session statistics). Occupants render one
+     * section through the owner's shared classes, or nothing while they have
+     * no reading. The popover is a non-interactive tooltip surface.
+     */
+    'conversation.input.meterDetail': { kind: 'list'; scope: 'session'; owner: MeterDetailOwnerProps }
+    /**
      * Compact action after the model selector; it can expand across the toolbar while retaining the
      * editor and submit action, and fixed overlays must portal to the document body because the
      * docked composer contains them.
@@ -680,6 +694,36 @@ export interface InputActivityOwnerProps extends InputControlOwnerProps {
   onActiveChange: (active: boolean) => void
 }
 
+/** OpenHarness: the owner face of `conversation.input.meterSummary`. */
+export interface MeterSummaryOwnerProps {
+  /** The dock's reading style (tertiary label, secondary font), so the summary matches the meter. */
+  className: string
+}
+
+/**
+ * OpenHarness: shared section skin of the status-row popover, so every
+ * contributed section reads as one surface without importing its CSS.
+ */
+export interface MeterDetailClasses {
+  /** One section block. */
+  section: string
+  /** Heading row: section name left, headline value right. */
+  title: string
+  /** The heading's right-aligned value. */
+  titleValue: string
+  /** Hairline rule under the heading. */
+  rule: string
+  /** A `dl` grid of label/value rows. */
+  rows: string
+  /** Muted trailing note inside a value cell (e.g. a reset time). */
+  note: string
+}
+
+/** OpenHarness: the owner face of `conversation.input.meterDetail`. */
+export interface MeterDetailOwnerProps {
+  classes: MeterDetailClasses
+}
+
 /** Adding a key here changes the default render keys for plugins using ComposerBarProps. */
 const baseComposerChildren = {
   'conversation.input.attachments': { kind: 'single', scope: 'session-maybe' },
@@ -699,6 +743,9 @@ export const inputBarChildren = {
   'conversation.input.placeholder': { kind: 'chain', scope: 'session', inline: true },
   // OpenHarness: inner occupant of the context meter ring (QuotaRing).
   'conversation.input.meterCenter': { kind: 'single', scope: 'session' },
+  // OpenHarness: compact quota reading beside the meter, and the status-row popover sections.
+  'conversation.input.meterSummary': { kind: 'single', scope: 'session' },
+  'conversation.input.meterDetail': { kind: 'list', scope: 'session' },
 } as const satisfies ChildrenDecl
 
 /** Composer bar props for a registration's child keys. The default preserves the original child slots. */

@@ -9,6 +9,7 @@ import { createPortal } from 'react-dom'
 import { IconDatabaseOutlineRegular, IconGaugeOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { UseProjection } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { InjectFace, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { MeterDetailClasses } from '@deepseek-ai/dsh-client-ui-conversation/client'
 // Type-only: merges the sessionStats key into SessionProjectionMap for useProjection.
 import type {} from '@deepseek-ai/dsh-session-stats/client'
 import type { TokenUsageProjection } from '@deepseek-ai/dsh-token-meter/client'
@@ -290,6 +291,57 @@ export const ActivityPill = memo(function ActivityPill({ useChat, useProjection,
         )}
       </dl>
     </DialogPill>
+  )
+})
+
+/**
+ * OpenHarness: the session statistics section of the composer status-row
+ * popover (`conversation.input.meterDetail`): turn and step counts, decode
+ * speed, whole-log token total, and cache hit, whatever the pills' mode
+ * shows. Renders nothing before the first step settles.
+ */
+export const SessionStatsDetail = memo(function SessionStatsDetail({ useChat, useProjection, t, classes }: StatPillProps & {
+  classes: MeterDetailClasses
+}) {
+  const stats = useSessionStats(useChat, useProjection)
+  const projected = useProjection('tokenUsage')
+  // Same gate as the usage pill: a session whose steps all settled without billing has no token rows.
+  const usage = projected !== undefined && (billedInputTokens(projected) > 0 || projected.outputTokens > 0)
+    ? projected
+    : undefined
+  if (stats.steps === 0 && usage === undefined) return null
+  const speed = stats.decodeMs > 0 ? decodeSpeed(stats, t) : null
+  const cacheHit = usage === undefined ? null : cacheHitPercent(usage)
+  return (
+    <section className={classes.section} data-status-detail="session">
+      <div className={classes.title}>
+        <span>{t('stats.dialog.title')}</span>
+        {stats.steps > 0 && (
+          <span className={classes.titleValue}>{t('stats.counts', { turns: stats.turns, steps: stats.steps })}</span>
+        )}
+      </div>
+      <div className={classes.rule} aria-hidden />
+      <dl className={classes.rows}>
+        {speed !== null && (
+          <>
+            <dt>{t('stats.dialog.speed')}</dt>
+            <dd>{speed}</dd>
+          </>
+        )}
+        {usage !== undefined && (
+          <>
+            <dt>{t('stats.dialog.usageTitle')}</dt>
+            <dd>{t('message.turnUsage.count', { count: formatTokens(billedInputTokens(usage) + usage.outputTokens, t) })}</dd>
+          </>
+        )}
+        {cacheHit !== null && (
+          <>
+            <dt>{t('message.turnUsage.cacheHit')}</dt>
+            <dd>{`${cacheHit}%`}</dd>
+          </>
+        )}
+      </dl>
+    </section>
   )
 })
 
