@@ -3,30 +3,40 @@ import type {
   CompactionSummaryNode, ConversationMatch, ConversationNodeContext, ConversationNodeDefinition,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-compaction/types'
-import { chatNode } from './common.ts'
-import { compactSource, compactSummary, runningCompaction, updateCompactionState } from './command.ts'
+import { chatNode, contextLocation } from './common.ts'
+import { compactSource, compactSummary, updateCompactionState } from './command.ts'
 
 declare module '../contract/chat-nodes.ts' {
   interface ChatNodeDataMap {
-    /** Automatic compaction checkpoint marker. */
-    compaction: CompactionSummaryNode
+    /** Automatic compaction progress or committed checkpoint. */
+    compaction: CompactionSummaryNode | CompactionProgress
   }
 }
 
+/** Progress without a committed summary; terminal states never animate. */
+export type CompactionProgress = {
+  readonly kind: 'compaction-progress'
+} & (
+  // OpenHarness: start time drives the live progress bar.
+  | { readonly status: 'running'; readonly startedAt?: number }
+  | { readonly status: 'interrupted' }
+  | { readonly status: 'ended'; readonly error?: string }
+)
+
 interface CompactionState {
-  readonly start?: ConversationMatch
+  readonly ended?: ConversationMatch
   readonly summary?: ConversationMatch
   readonly checkpoint?: ConversationMatch
   readonly ended?: boolean
 }
 
 function fallbackState(context: ConversationNodeContext<CompactionState>): CompactionState {
-  const start = context.matches.find(match => match.event.type === 'compaction/start')
+  const ended = context.matches.find(match => match.event.type === 'compaction/end')
   const summary = context.matches.find(match => match.event.type === 'compaction/summary')
   const checkpoint = context.matches.find(match => compactSource(match.event) !== undefined)
   const ended = context.matches.some(match => match.event.type === 'compaction/end')
   return {
-    ...start === undefined ? {} : { start },
+    ...ended === undefined ? {} : { ended },
     ...summary === undefined ? {} : { summary },
     ...checkpoint === undefined ? {} : { checkpoint },
     ...ended ? { ended: true } : {},
@@ -52,23 +62,25 @@ export const compactionDefinition: ConversationNodeDefinition<CompactionState> =
     }
     return null
   },
-  start: (_context, match) => updateCompactionState({}, match),
-  update: (context, match) => updateCompactionState(context.state, match),
+  start: () => ({}),
+  update: (context, match) => match.event.type === 'compaction/end'
+    ? { ...context.state, ended: match }
+    : updateCompactionState(context.state, match),
   buildViewNode: (context) => {
     const state = context.state ?? fallbackState(context)
-    if (state.checkpoint !== undefined) {
-      const marker = compactSummary(state.summary, state.checkpoint)
-      return chatNode(context, 'compaction', marker.seq, marker)
+    if (state.checkpoint === undefined) {
+      const anchor = context.start ?? state.ended
+      if (anchor === undefined) return null
+      const location = contextLocation(context)
+      const closed = (location.kind === 'turn' || location.kind === 'step') && location.turn.status === 'closed'
+      const ended = state.ended?.event
+      const progress: CompactionProgress = ended?.type === 'compaction/end'
+        ? { kind: 'compaction-progress', status: 'ended', ...ended.data.error === undefined ? {} : { error: ended.data.error } }
+        : { kind: 'compaction-progress', ...closed ? { status: 'interrupted' } : { status: 'running', startedAt: anchor.event.time } }
+      return chatNode(context, 'compaction', anchor.event.seq, progress)
     }
-    if (state.start === undefined) return null
-    const marker = runningCompaction(state.start)
-    return chatNode(
-      context,
-      'compaction',
-      marker.seq,
-      marker,
-      { visibility: state.ended === true ? 'hidden' : 'visible' },
-    )
+    const marker = compactSummary(state.summary, state.checkpoint)
+    return chatNode(context, 'compaction', marker.seq, marker)
   },
 }
 

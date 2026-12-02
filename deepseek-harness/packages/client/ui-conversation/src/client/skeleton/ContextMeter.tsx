@@ -4,13 +4,12 @@
  * Renders nothing until a provider reports both pressure and a route
  * capacity. */
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { createPortal } from 'react-dom'
 import type { UseProjection } from '@deepseek-ai/dsh-api-session-controller/client'
 // Type-only: the `contextPressure` / `contextBreakdown` projection key merges.
 import type {} from '@deepseek-ai/dsh-token-meter/client'
-import { Tooltip, useDismissOnOutsidePointer } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Tooltip, useDismissOnOutsidePointer } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ComposerBarProps } from '../contract/slots.ts'
 import { contextOccupancy } from '../context-occupancy.ts'
 import css from './ContextMeter.module.css'
@@ -54,9 +53,11 @@ export interface ContextMeterProps {
   t: ComposerBarProps['t']
   /** The `conversation.input.meterCenter` occupant, layered over the ring's center. */
   center?: ReactNode
+  /** The owning bar's application-document portal, which holds the breakdown panel. */
+  Portal: ReturnType<ComposerBarProps['useDocumentPortal']>
 }
 
-export function ContextMeter({ useProjection, t, center }: ContextMeterProps) {
+export function ContextMeter({ useProjection, t, Portal, center }: ContextMeterProps) {
   const pressure = useProjection('contextPressure')
   const breakdown = useProjection('contextBreakdown')
   const [open, setOpen] = useState(false)
@@ -64,7 +65,7 @@ export function ContextMeter({ useProjection, t, center }: ContextMeterProps) {
   const panelRef = useRef<HTMLDivElement | null>(null)
   const context = contextOccupancy(pressure)
   const available = context !== null
-  const anchorName = `--dsh-context-${useId().replaceAll(':', '')}`
+  const anchorName = `--dsh-context-${useId().replace(/[^\w-]/g, '')}`
   useDismissOnOutsidePointer(rootRef, open && available, setOpen, panelRef)
 
   // A model switch can temporarily remove capacity while this component stays
@@ -73,14 +74,9 @@ export function ContextMeter({ useProjection, t, center }: ContextMeterProps) {
     if (!available && open) setOpen(false)
   }, [available, open])
 
-  useEffect(() => {
-    if (!open || !available) return
-    const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => { document.removeEventListener('keydown', onKeyDown) }
-  }, [available, open])
+  const closeOnEscape = useCallback((e: KeyboardEvent): void => {
+    if (e.key === 'Escape') setOpen(false)
+  }, [])
 
   if (context === null) return null
   const percent = context.percent
@@ -129,7 +125,8 @@ export function ContextMeter({ useProjection, t, center }: ContextMeterProps) {
           <span>{reading}</span>
         </button>
       </Tooltip>
-      {open && createPortal(
+      {/* Escape anywhere closes the panel. */}
+      {open && <Portal onKeyDown={closeOnEscape}>
         <div
           ref={panelRef}
           className={css.panel}
@@ -171,9 +168,8 @@ export function ContextMeter({ useProjection, t, center }: ContextMeterProps) {
               ))}
             </dl>
           )}
-        </div>,
-        document.body,
-      )}
+        </div>
+      </Portal>}
     </span>
   )
 }

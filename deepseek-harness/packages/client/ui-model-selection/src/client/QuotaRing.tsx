@@ -10,7 +10,7 @@
 
 import type { ReactNode } from 'react'
 import { useSyncExternalStore } from 'react'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { formatResetWhen } from './usage-format.ts'
 import { leadQuotaWindow, useProviderQuota } from './usage-quota-live.ts'
 import { quotaWindowLabel } from './usage-quota.tsx'

@@ -20,16 +20,17 @@ describe('ui-conversation host', () => {
     const { fiber } = configuration
     const compactionDefaults = { compactionAuto: true, compactionThresholdPercent: undefined }
     expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
-      busyEnter: DEFAULT_BUSY_ENTER_BEHAVIOR, taskCompleteSound: DEFAULT_TASK_COMPLETE_SOUND, ...compactionDefaults,
+      busyEnter: DEFAULT_BUSY_ENTER_BEHAVIOR, maxConcurrentFileUploads: 2,
+      taskCompleteSound: DEFAULT_TASK_COMPLETE_SOUND, ...compactionDefaults,
     })
     await configuration.update({ busyEnter: 'steer' })
     expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
-      busyEnter: 'steer', taskCompleteSound: DEFAULT_TASK_COMPLETE_SOUND, ...compactionDefaults,
+      busyEnter: 'steer', maxConcurrentFileUploads: 2, taskCompleteSound: DEFAULT_TASK_COMPLETE_SOUND, ...compactionDefaults,
     })
     await expect(configuration.update({ busyEnter: 'invalid' })).rejects.toThrow()
     await configuration.update({ busyEnter: 'steer', taskCompleteSound: 'chimes' })
     expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
-      busyEnter: 'steer', taskCompleteSound: 'chimes', ...compactionDefaults,
+      busyEnter: 'steer', maxConcurrentFileUploads: 2, taskCompleteSound: 'chimes', ...compactionDefaults,
     })
     await fiber.dispose()
   })

@@ -83,6 +83,15 @@
     },
     {
       "path": "../../../vendor/loader"
+    },
+    {
+      "path": "../../util/text-search"
+    },
+    {
+      "path": "../ui-responsive"
+    },
+    {
+      "path": "../../subagent/subagent"
     }
   ]
 }
