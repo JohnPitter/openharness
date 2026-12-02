@@ -31,7 +31,7 @@ O que o `rc.5` mudou e o fork teve de acompanhar:
   conta DeepSeek) e o quadro da baleia na home (`conversation.hero.frame`,
   não registrado pelo `ui-brand-official`). O Standard carrega também a skill
   `dsh-doc` do upstream (`dsh-agent-preset/skills`) ao lado do J-Space.
-- Presets: `tool-office` (Standard, Code, Workflow) e `interrupt: false` no
+- Presets: `tool-office` (Standard, PTC, Workflow) e `interrupt: false` no
   `tool-subagent-control`; o planejador Workflow também não vê `wait_agent`
   nem `office_*`.
 
