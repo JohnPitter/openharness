@@ -69,6 +69,14 @@ export interface WorkspaceEntityHost {
    * @param path - Canonical existing directory from the immutable header cwd.
    */
   rememberSessionPath(id: SessionId, path: string): void
+
+  /**
+   * React to a Session newly accounted to this Workspace: an archived
+   * Workspace is unarchived, because a new Session in it is live work. Runs
+   * outside the registry's write queue, after the account write.
+   * @param workspaceId - Workspace that gained the Session.
+   */
+  sessionAttached(workspaceId: WorkspaceId): Promise<void>
 }
 
 /** Chain-slot abort sentinel thrown by the update fn when the record needs no change; only `mutate` observes it. */
@@ -157,9 +165,13 @@ export class WorkspaceEntity implements Workspace {
       }
       this.host.rememberSessionPath(sessionId, cwd)
     }
-    await this.mutate(record => record.sessionIds.includes(sessionId)
-      ? record
-      : { ...record, sessionIds: [sessionId, ...record.sessionIds] })
+    let added = false
+    await this.mutate((record) => {
+      if (record.sessionIds.includes(sessionId)) return record
+      added = true
+      return { ...record, sessionIds: [sessionId, ...record.sessionIds] }
+    })
+    if (added) await this.host.sessionAttached(this.id)
   }
 
   async insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void> {

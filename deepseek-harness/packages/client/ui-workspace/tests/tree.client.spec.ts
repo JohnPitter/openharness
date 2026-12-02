@@ -10,7 +10,7 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { SessionProjectionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import {
   type ArchivedFilter,
-  currentRowSessionId, deriveFlat, deriveGroups, deriveSearchResults, orderByRecency, sessionSearchIndex, owningGroupKey,
+  currentRowSessionId, deriveArchivedWorkspaceGroups, deriveFlat, deriveGroups, deriveSearchResults, orderByRecency, sessionSearchIndex, owningGroupKey,
   owningParentFolder, pinCurrentBlank, reconcileManualOrder, sessionMemberIds, visibleSessionIds, workspaceLabel, UNGROUPED_KEY,
 } from '../src/client/tree.ts'
 import { createWorkspaceViewStore } from '../src/client/stores.ts'
@@ -108,6 +108,33 @@ const rowState = (options: {
   archivedFilter: options.archivedFilter ?? 'default' as const,
 })
 const noRows = rowState()
+
+describe('archived Workspaces', () => {
+  const sessions = list(summary('a1', 3), summary('a2', 2), summary('b1', 1))
+  const workspaces = [workspace('alpha', ['a1', 'a2']), workspace('beta', ['b1'])]
+  const state = { ...rowState({ archived: ['a1', 'a2'] }), archivedWorkspaceIds: [wid('alpha')] }
+
+  it('leaves an archived Workspace out of the active groups without spilling its Sessions into Ungrouped', () => {
+    for (const filter of ['default', 'show', 'only'] as const) {
+      const groups = deriveGroups(sessions, workspaces, { ...state, archivedFilter: filter }, noAttention, view(['beta', UNGROUPED_KEY]))
+      expect(groups.map(group => group.key)).not.toContain('alpha')
+      expect(groups.flatMap(group => group.sessions.map(row => row.id))).not.toContain(sid('a1'))
+    }
+  })
+
+  it('derives one folded, archived group per archived Workspace with all its members', () => {
+    expect(deriveArchivedWorkspaceGroups(sessions, workspaces, noRows, noAttention, view())).toEqual([])
+    const folded = deriveArchivedWorkspaceGroups(sessions, workspaces, state, noAttention, view())
+    expect(folded).toMatchObject([{ key: 'alpha', archived: true, expanded: false, sessionCount: 2, sessions: [], containsCurrent: false }])
+    const open = deriveArchivedWorkspaceGroups(sessions, workspaces, state, noAttention, view(['alpha']))
+    expect(open[0]!.sessions.map(row => row.id)).toEqual([sid('a1'), sid('a2')])
+  })
+
+  it('reads a snapshot without the field as nothing archived', () => {
+    const groups = deriveGroups(sessions, workspaces, rowState(), noAttention, view())
+    expect(groups.map(group => group.key)).toEqual(['alpha', 'beta'])
+  })
+})
 
 describe('owningGroupKey', () => {
   it('returns the owning Workspace id or the Ungrouped key', () => {

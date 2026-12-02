@@ -119,6 +119,18 @@
   height: 20px;
 }
 
+/* Trailing Archived section header: a quieter Workspace-like row. */
+.archivedSection {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.archivedSectionCount {
+  flex: none;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
 /* Session titles share the workspace icon slot and compact label gap. */
 .sessionRow {
   height: 32px;

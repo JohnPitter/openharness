@@ -53,6 +53,12 @@ const workspacePendingMutation = z.discriminatedUnion('operation', [
  * (most recently pinned first); pinning and archival are mutually
  * exclusive, so archiving drops the session's pin. Both session sets are
  * defaulted so records written before the fields parse unchanged.
+ * `archivedWorkspaces` marks archived Workspaces in archive order; each entry
+ * names the Sessions that Workspace archive added to `archivedSessionIds`, so
+ * unarchiving restores exactly those and leaves Sessions archived on their own
+ * archived. An archived Workspace keeps its `workspaceIds` slot and its record,
+ * so the order/table invariant holds and builds that predate the field (which
+ * strip unknown keys) still open the domain. Defaulted like the session sets.
  */
 export const workspaceDomainState = z.object({
   initialized: z.boolean(),
@@ -61,6 +67,11 @@ export const workspaceDomainState = z.object({
   workspaceIds: z.array(workspaceId),
   archivedSessionIds: z.array(sessionId).default([]),
   pinnedSessionIds: z.array(sessionId).default([]),
+  archivedWorkspaces: z.array(z.object({
+    workspaceId,
+    /** Sessions this Workspace archive moved into the archive set, in archive order. */
+    sessionIds: z.array(sessionId),
+  })).default([]),
   pendingMutation: workspacePendingMutation.optional(),
 })
 
@@ -78,7 +89,9 @@ export const workspaceDomainSpec = defineDomain({
   version: 2,
   global: {
     schema: workspaceDomainState,
-    initial: { initialized: false, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [] },
+    initial: {
+      initialized: false, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [], archivedWorkspaces: [],
+    },
   },
   tables: { workspaces: domainTable<WorkspaceId, WorkspaceRecord>(workspaceRecord) },
 })

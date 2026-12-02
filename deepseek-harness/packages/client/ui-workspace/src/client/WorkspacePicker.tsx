@@ -80,7 +80,13 @@ export function WorkspacePickFlow({
   // Without an owner-provided anchor, the menu remains hidden.
   const absentAnchor = useRef<HTMLElement>(null)
   const workspaceSnapshot = useWorkspaces(state => state)
-  const workspaces = workspaceSnapshot.items
+  // Archived Workspaces are out of the active list; the selected one stays
+  // listed so the picker never hides its own current value.
+  const workspaces = useMemo(() => {
+    const archived = workspaceSnapshot.archivedWorkspaceIds ?? []
+    return archived.length === 0 ? workspaceSnapshot.items
+      : workspaceSnapshot.items.filter(item => item.workspaceId === selectedId || !archived.includes(item.workspaceId))
+  }, [workspaceSnapshot.items, workspaceSnapshot.archivedWorkspaceIds, selectedId])
   const showSearch = !addOnly && workspaces.length > 1
   const [query, setQuery] = useState('')
   if ((!open || !showSearch) && query !== '') setQuery('')

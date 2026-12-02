@@ -7,6 +7,7 @@ import { Deque } from '@deepseek-ai/dsh-deque'
 import type { DomainChanged } from '@deepseek-ai/dsh-storage-domain'
 import type { Workspace, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
 import {
+  archivedWorkspaceIdsOf,
   workspaceDomainState,
   workspaceRecord,
 } from '@deepseek-ai/dsh-workspace'
@@ -54,6 +55,7 @@ export class WorkspaceFeed {
   private order: readonly string[]
   private archived: readonly string[]
   private pinned: readonly string[]
+  private archivedWorkspaces: readonly string[]
 
   /** @param ctx - Host context containing the authoritative Workspace registry. */
   constructor(private readonly ctx: Context) {
@@ -62,6 +64,7 @@ export class WorkspaceFeed {
     this.order = baseline.map(workspace => String(workspace.id))
     this.archived = ctx.workspaceRegistry.archivedSessionIds.map(String)
     this.pinned = ctx.workspaceRegistry.pinnedSessionIds.map(String)
+    this.archivedWorkspaces = ctx.workspaceRegistry.archivedWorkspaceIds.map(String)
     ctx.on('domain/changed', (change: DomainChanged) => { this.changed(change) })
     ctx.effect(() => () => {
       for (const follower of this.followers) follower.close()
@@ -78,6 +81,7 @@ export class WorkspaceFeed {
       items: this.ctx.workspaceRegistry.list().map(workspaceView),
       archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds],
       pinnedSessionIds: [...this.ctx.workspaceRegistry.pinnedSessionIds],
+      archivedWorkspaceIds: [...this.ctx.workspaceRegistry.archivedWorkspaceIds],
     }
   }
 
@@ -126,6 +130,12 @@ export class WorkspaceFeed {
       if (!sameStrings(this.pinned, nextPinned)) {
         this.pinned = nextPinned
         this.publish({ type: 'pinned', pinnedSessionIds: [...state.pinnedSessionIds] })
+      }
+      const archivedWorkspaceIds = archivedWorkspaceIdsOf(state)
+      const nextArchivedWorkspaces = archivedWorkspaceIds.map(String)
+      if (!sameStrings(this.archivedWorkspaces, nextArchivedWorkspaces)) {
+        this.archivedWorkspaces = nextArchivedWorkspaces
+        this.publish({ type: 'archivedWorkspaces', archivedWorkspaceIds })
       }
       return
     }

@@ -12,6 +12,8 @@ import { defaultWorkspaceDirectory, validateDocumentsDirectory } from './default
 import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
+  WorkspaceArchiveWorkspaceRequest,
+  WorkspaceArchiveWorkspaceValue,
   WorkspaceBaseline,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
@@ -26,6 +28,7 @@ import type {
   WorkspacePinValue,
   WorkspaceRenameRequest,
   WorkspaceUnarchiveSessionRequest,
+  WorkspaceUnarchiveWorkspaceRequest,
   WorkspaceUnpinSessionRequest,
   WorkspaceValue,
 } from './types.ts'
@@ -172,6 +175,27 @@ export class WorkspaceController extends TypertRemoteService {
   }
 
   /**
+   * Archive one Workspace with its member Sessions. Without `stopActivity` a
+   * member with running work refuses the archive as `workspace/workspace-active`.
+   * @param request - Workspace identity to archive and whether to stop member work.
+   * @returns the complete resulting archived Workspace and Session sets.
+   */
+  @Remote('archiveWorkspace')
+  archiveWorkspace(request: WorkspaceArchiveWorkspaceRequest): Promise<WorkspaceArchiveWorkspaceValue> {
+    return this.commands.archiveWorkspace(request)
+  }
+
+  /**
+   * Restore one archived Workspace and the Sessions its archive moved.
+   * @param request - Workspace identity to unarchive.
+   * @returns the complete resulting archived Workspace and Session sets.
+   */
+  @Remote('unarchiveWorkspace')
+  unarchiveWorkspace(request: WorkspaceUnarchiveWorkspaceRequest): Promise<WorkspaceArchiveWorkspaceValue> {
+    return this.commands.unarchiveWorkspace(request)
+  }
+
+  /**
    * Surface one known unarchived Session ahead of unpinned Sessions.
    * @param request - Session identity to pin.
    * @returns the complete resulting pin set, most recently pinned first.
@@ -219,6 +243,7 @@ export class WorkspaceController extends TypertRemoteService {
         items: items.map(item => ({ ...item, sessionIds: sessions(item.sessionIds) })),
         archivedSessionIds: sessions(value.archivedSessionIds),
         pinnedSessionIds: sessions(value.pinnedSessionIds),
+        archivedWorkspaceIds: (value.archivedWorkspaceIds ?? []).filter(visible),
       }
     }
     for await (const frame of this.feed.follow(signal)) {
@@ -251,6 +276,9 @@ export class WorkspaceController extends TypertRemoteService {
           break
         case 'pinned':
           yield { type: 'pinned', pinnedSessionIds: sessions(frame.pinnedSessionIds) }
+          break
+        case 'archivedWorkspaces':
+          yield { type: 'archivedWorkspaces', archivedWorkspaceIds: frame.archivedWorkspaceIds.filter(visible) }
           break
         /* v8 ignore next -- closed follow-frame union. */
         default:

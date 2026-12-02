@@ -5,6 +5,9 @@ import {
 import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
+  WorkspaceArchiveWorkspaceRequest,
+  WorkspaceArchiveWorkspaceValue,
+  WorkspaceUnarchiveWorkspaceRequest,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteRequest,
@@ -94,6 +97,14 @@ class FakeWorkspaceRemote implements WorkspaceRemote {
     request: WorkspaceUnarchiveSessionRequest,
   ) => Promise<RemoteResult<WorkspaceArchiveValue>> = request =>
     Promise.resolve(remoteOk({ archivedSessionIds: [request.sessionId] }))
+  onArchiveWorkspace: (
+    request: WorkspaceArchiveWorkspaceRequest,
+  ) => Promise<RemoteResult<WorkspaceArchiveWorkspaceValue>> = request =>
+    Promise.resolve(remoteOk({ archivedWorkspaceIds: [request.workspaceId], archivedSessionIds: [] }))
+  onUnarchiveWorkspace: (
+    _request: WorkspaceUnarchiveWorkspaceRequest,
+  ) => Promise<RemoteResult<WorkspaceArchiveWorkspaceValue>> = () =>
+    Promise.resolve(remoteOk({ archivedWorkspaceIds: [], archivedSessionIds: [] }))
   onPinSession: (
     request: WorkspacePinSessionRequest,
   ) => Promise<RemoteResult<WorkspacePinValue>> = request =>
@@ -136,6 +147,16 @@ class FakeWorkspaceRemote implements WorkspaceRemote {
   unarchiveSession(request: WorkspaceUnarchiveSessionRequest): Promise<RemoteResult<WorkspaceArchiveValue>> {
     this.record('unarchiveSession', request)
     return this.onUnarchiveSession(request)
+  }
+
+  archiveWorkspace(request: WorkspaceArchiveWorkspaceRequest): Promise<RemoteResult<WorkspaceArchiveWorkspaceValue>> {
+    this.record('archiveWorkspace', request)
+    return this.onArchiveWorkspace(request)
+  }
+
+  unarchiveWorkspace(request: WorkspaceUnarchiveWorkspaceRequest): Promise<RemoteResult<WorkspaceArchiveWorkspaceValue>> {
+    this.record('unarchiveWorkspace', request)
+    return this.onUnarchiveWorkspace(request)
   }
 
   pinSession(request: WorkspacePinSessionRequest): Promise<RemoteResult<WorkspacePinValue>> {
@@ -372,6 +393,35 @@ describe('ClientWorkspaceModel', () => {
     await expect(model.unarchiveSession(sid('fresh'))).resolves.toMatchObject({ ok: true })
     expect(model.getSnapshot().archivedSessionIds).toEqual([])
     expect(remote.calls).toContainEqual({ method: 'unarchiveSession', request: { sessionId: 'fresh' } })
+  })
+
+  it('installs the Workspace archive reply, drops archived pins, and reads an old baseline as none archived', async () => {
+    const remote = new FakeWorkspaceRemote()
+    const model = modelFor(remote)
+    baseline(model, [workspace('one', [sid('a'), sid('b')])], [sid('a')], [sid('b')])
+    // A Host that predates the field omits it from the baseline.
+    expect(model.getSnapshot().archivedWorkspaceIds).toEqual([])
+
+    remote.onArchiveWorkspace = request => Promise.resolve(remoteOk({
+      archivedWorkspaceIds: [request.workspaceId], archivedSessionIds: [sid('a'), sid('b')],
+    }))
+    await expect(model.archiveWorkspace(wid('one'), { stopActivity: true })).resolves.toMatchObject({ ok: true })
+    expect(remote.calls).toContainEqual({ method: 'archiveWorkspace', request: { workspaceId: 'one', stopActivity: true } })
+    expect(model.getSnapshot()).toMatchObject({
+      archivedWorkspaceIds: ['one'], archivedSessionIds: ['a', 'b'], pinnedSessionIds: [],
+    })
+
+    remote.onUnarchiveWorkspace = () => Promise.resolve(workspaceError(
+      new RemoteError('workspace/not-found', 'missing', { workspaceId: wid('one') }),
+    ))
+    await expect(model.unarchiveWorkspace(wid('one'))).resolves.toMatchObject({ ok: false })
+    expect(model.getSnapshot().archivedWorkspaceIds).toEqual(['one'])
+    remote.onUnarchiveWorkspace = () => Promise.resolve(remoteOk({ archivedWorkspaceIds: [], archivedSessionIds: [sid('a')] }))
+    await expect(model.unarchiveWorkspace(wid('one'))).resolves.toMatchObject({ ok: true })
+    expect(model.getSnapshot()).toMatchObject({ archivedWorkspaceIds: [], archivedSessionIds: ['a'] })
+
+    model.replaceArchivedWorkspaces([wid('one')])
+    expect(model.getSnapshot().archivedWorkspaceIds).toEqual(['one'])
   })
 
   it('keeps the latest unarchive reply when overlapping requests settle out of order', async () => {

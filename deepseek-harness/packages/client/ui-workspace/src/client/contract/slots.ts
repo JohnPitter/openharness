@@ -372,6 +372,10 @@ export type RowToast =
    * a report can be searched by it — and any other failure's own message.
    */
   | { kind: 'createFailed'; message: string }
+  /** A Workspace was archived with its Sessions; the notice offers undo. */
+  | { kind: 'workspaceArchived'; workspaceId: WorkspaceId }
+  /** A Workspace archive or unarchive failed; `message` is the untranslated Host failure. */
+  | { kind: 'workspaceArchiveFailed'; message: string }
 
 /** The notice on display; `seq` keys remounts so a repeated notice restarts its hold. */
 export type RowToastState = RowToast & { seq: number }
@@ -449,6 +453,51 @@ export interface SessionArchiveConfirmInjected {
    */
   stopAndArchiveSession: (sessionId: SessionId) => Promise<void>
 }
+
+/** One member Session a Workspace archive would stop, with what runs in it. */
+export interface WorkspaceArchiveActiveSession {
+  /** Active member Session. */
+  sessionId: SessionId
+  /** The Session's display title, named in the dialog. */
+  displayTitle: string
+  /** What the Host reported running, in family order. */
+  activity: readonly SessionActivity[]
+}
+
+/**
+ * A stop-and-archive confirmation the Workspace archive asked for: the Host
+ * refused the plain archive because member Sessions still run work.
+ */
+export interface WorkspaceArchiveConfirmRequest {
+  /** Workspace to stop and archive. */
+  workspaceId: WorkspaceId
+  /** The Workspace row's display title, named in the dialog. */
+  displayTitle: string
+  /** The active member Sessions, in membership order. */
+  sessions: readonly WorkspaceArchiveActiveSession[]
+}
+
+/** Workspace stop-and-archive dialog share: the pending confirmation, its settlement, and the archive hop. */
+export interface WorkspaceArchiveConfirmInjected {
+  hooks: {
+    /** The confirmation asked for, until the dialog consumes or cancels it. */
+    workspaceArchiveRequest: HostObservable<WorkspaceArchiveConfirmRequest | null>
+  }
+  /** Consume or cancel the pending confirmation. */
+  settleWorkspaceArchive: () => void
+  /**
+   * Archive a Workspace after the Host stops its member Sessions' running
+   * work; resolves once the archive is durable and raises the archived notice.
+   */
+  stopAndArchiveWorkspace: (workspaceId: WorkspaceId) => Promise<void>
+}
+
+/** Props of the Workspace stop-and-archive dialog entry in `shell.overlay`. */
+export type WorkspaceArchiveConfirmProps =
+  PropsRuntime<'shell.overlay'>
+  & PropsLocale<'workspace'>
+  & Omit<WorkspaceArchiveConfirmInjected, 'hooks'>
+  & PropsHooks<WorkspaceArchiveConfirmInjected['hooks']>
 
 /** Fork action share. */
 export interface ForkSessionInjected {
@@ -538,6 +587,8 @@ export interface RowToastActions {
   showArchived: () => void
   /** Open the fork source without retrying the fork. */
   openForkSource: (sessionId: SessionId) => void
+  /** Undo a Workspace archive from its notice. */
+  undoWorkspaceArchive: (workspaceId: WorkspaceId) => void
 }
 
 /** Props of the rename dialog entry in `shell.overlay`. */

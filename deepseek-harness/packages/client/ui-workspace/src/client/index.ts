@@ -50,12 +50,14 @@ import {
   type SessionDeleteConfirmInjected, type SessionDeleteConfirmRequest,
   type RenameSessionInjected, type RowToast, type RowToastInjected, type RowToastState, type SessionRenameDialogInjected,
   type WorkspaceActionRequest, type SessionIdInjected, type WorkspaceBrowserInjected, type WorkspacePickerInjected,
+  type WorkspaceArchiveConfirmInjected, type WorkspaceArchiveConfirmRequest,
 } from './contract/slots.ts'
 import { createWorkspaceShortcutControls, installWorkspaceShortcuts } from './shortcuts.ts'
 import { UiWorkspaceService } from './navigation.ts'
 import { createWorkspaceViewStore } from './stores.ts'
 import { WorkspaceBrowser } from './rows/WorkspaceBrowser.tsx'
 import { ArchiveSessionRowButton, SessionArchiveConfirmDialog } from './session-actions/ArchiveSession.tsx'
+import { WorkspaceArchiveConfirmDialog } from './session-actions/ArchiveWorkspace.tsx'
 import { SessionDeleteConfirmDialog } from './session-actions/DeleteSession.tsx'
 import { derive } from './session-actions/derived.ts'
 import { registerSessionMenus } from './session-actions/context-menus.tsx'
@@ -316,7 +318,44 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     settleSessionRename: shortcutControls.closeRename,
     renameSession,
   })
+  // Workspace archive: a quiet Workspace archives at once with an undo notice;
+  // the Host's refusal for running member work asks first, naming that work.
+  const workspaceArchiveRequest = createSnapshotStore<WorkspaceArchiveConfirmRequest | null>(null)
+  const archivedWorkspaces = derive(workspaces.list, snapshot => snapshot.archivedWorkspaceIds ?? [])
+  const unarchiveWorkspace = (workspaceId: WorkspaceId): void => {
+    uiWorkspace.unarchiveWorkspace(workspaceId).catch((reason: unknown) => {
+      notify({ kind: 'workspaceArchiveFailed', message: reason instanceof Error ? reason.message : String(reason) })
+    })
+  }
+  const archiveWorkspace = (workspaceId: WorkspaceId, displayTitle: string): void => {
+    uiWorkspace.archiveWorkspace(workspaceId).then(() => {
+      notify({ kind: 'workspaceArchived', workspaceId })
+    }).catch((reason: unknown) => {
+      const active = activeWorkspaceRefusal(reason)
+      if (active === undefined) {
+        notify({ kind: 'workspaceArchiveFailed', message: reason instanceof Error ? reason.message : String(reason) })
+        return
+      }
+      const byId = sessions.list.getSnapshot().byId
+      workspaceArchiveRequest.set({
+        workspaceId,
+        displayTitle,
+        sessions: active.map(entry => ({
+          sessionId: entry.sessionId, displayTitle: byId[entry.sessionId]?.displayTitle ?? entry.sessionId, activity: entry.activity,
+        })),
+      })
+    })
+  }
+  const workspaceArchiveConfirmInjected = (): WorkspaceArchiveConfirmInjected => ({
+    hooks: { workspaceArchiveRequest },
+    settleWorkspaceArchive: () => { workspaceArchiveRequest.set(null) },
+    stopAndArchiveWorkspace: async (workspaceId) => {
+      await uiWorkspace.archiveWorkspace(workspaceId, { stopActivity: true })
+      notify({ kind: 'workspaceArchived', workspaceId })
+    },
+  })
   const toastActions = {
+    undoWorkspaceArchive: unarchiveWorkspace,
     undoArchive: unarchiveSession,
     showArchived: () => { viewInstance.actions.setArchivedFilter('show') },
     openForkSource: (sessionId: SessionId) => {
@@ -352,6 +391,29 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     resolve: ({ workspaceId, displayTitle }) => ctx.remoteAccess.source('workspace', workspaceId, 'workspace/rename').getSnapshot()
       ? [{ id: 'rename', label: ctx.locale.bind(NS)('rename'), icon: { key: 'workspace.rename' }, run: () => { requestWorkspaceAction(workspaceId, displayTitle, 'rename') } }] : [],
   }), 'workspace: rename menu action')
+  // Archive and unarchive share one entry: its label and endpoint follow the
+  // Workspace's archived mark, so the menu re-resolves on Workspace, locale, and access changes.
+  const workspaceArchiveAction = (workspaceId: WorkspaceId) => archivedWorkspaces.getSnapshot().includes(workspaceId)
+    ? 'workspace/unarchiveWorkspace' as const : 'workspace/archiveWorkspace' as const
+  ctx.effect(() => ctx.contextMenus.register({
+    id: 'workspace.archive', target: 'workspace', order: 250,
+    observe: ({ workspaceId }) => [
+      archivedWorkspaces, ctx.locale,
+      ctx.remoteAccess.source('workspace', workspaceId, 'workspace/archiveWorkspace'),
+      ctx.remoteAccess.source('workspace', workspaceId, 'workspace/unarchiveWorkspace'),
+    ],
+    resolve: ({ workspaceId, displayTitle }) => {
+      const action = workspaceArchiveAction(workspaceId)
+      if (!ctx.remoteAccess.source('workspace', workspaceId, action).getSnapshot()) return []
+      const archived = action === 'workspace/unarchiveWorkspace'
+      return [{
+        id: archived ? 'unarchive' : 'archive',
+        label: ctx.locale.bind(NS)(archived ? 'menu.unarchiveWorkspace' : 'menu.archiveWorkspace'),
+        icon: { key: archived ? 'workspace.unarchive' : 'workspace.archive' },
+        run: () => { if (archived) unarchiveWorkspace(workspaceId); else archiveWorkspace(workspaceId, displayTitle) },
+      }]
+    },
+  }), 'workspace: archive menu action')
   ctx.effect(() => ctx.contextMenus.register({
     id: 'workspace.delete', target: 'workspace', order: 300,
     resolve: ({ workspaceId, displayTitle }) => ctx.remoteAccess.source('workspace', workspaceId, 'workspace/delete').getSnapshot()
@@ -429,6 +491,9 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
       name: 'shell.overlay', id: 'workspace.session-archive', locale: NS, inject: archiveConfirmInjected,
     }, SessionArchiveConfirmDialog)
     yield ctx.slots.register({
+      name: 'shell.overlay', id: 'workspace.workspace-archive', locale: NS, inject: workspaceArchiveConfirmInjected,
+    }, WorkspaceArchiveConfirmDialog)
+    yield ctx.slots.register({
       name: 'shell.overlay', id: 'workspace.session-delete', locale: NS, inject: deleteConfirmInjected,
     }, SessionDeleteConfirmDialog)
     yield ctx.slots.register({
@@ -465,4 +530,16 @@ function activeSessionRefusal(reason: unknown): readonly SessionActivity[] | und
   if (!(reason instanceof Error) || reason.name !== 'WorkspaceArchiveError') return undefined
   const { rpcError } = reason as WorkspaceArchiveError
   return rpcError.code === 'workspace/session-active' ? rpcError.details.activity : undefined
+}
+
+/**
+ * The active member Sessions a Host `workspace/workspace-active` refusal
+ * reported, or nothing for any other failure (identity by name, as above).
+ */
+function activeWorkspaceRefusal(
+  reason: unknown,
+): readonly { sessionId: SessionId; activity: readonly SessionActivity[] }[] | undefined {
+  if (!(reason instanceof Error) || reason.name !== 'WorkspaceArchiveError') return undefined
+  const { rpcError } = reason as WorkspaceArchiveError
+  return rpcError.code === 'workspace/workspace-active' ? rpcError.details.sessions : undefined
 }

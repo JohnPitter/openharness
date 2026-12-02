@@ -20,6 +20,12 @@ import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
 export const UNGROUPED_KEY = ''
 
 /**
+ * Expansion key of the trailing Archived section that lists archived
+ * Workspaces; the section starts collapsed until the user opens it.
+ */
+export const ARCHIVED_WORKSPACES_KEY = '__archived_workspaces__'
+
+/**
  * Resolve the Workspace browser group that owns one Session.
  * @param workspaces - authoritative Workspace membership.
  * @param sessionId - Session whose browser group is required.
@@ -100,6 +106,8 @@ export interface GroupNode {
   containsCurrent: boolean
   /** Visible session rows (empty while the group is folded). */
   sessions: readonly SessionNode[]
+  /** An archived Workspace listed in the trailing Archived section: no create, no drag. */
+  archived?: boolean
 }
 
 /** One flat search row combining list metadata with an optional content match. */
@@ -275,6 +283,12 @@ export interface SessionRowState {
   archivedSessionIds: readonly SessionId[]
   /** Archived-row visibility choice applied to lists and search alike. */
   archivedFilter: ArchivedFilter
+  /**
+   * Archived Workspaces: left out of the grouped list whatever the archived
+   * filter (their Sessions stay accounted, so none falls into Ungrouped) and
+   * listed by {@link deriveArchivedWorkspaceGroups} instead.
+   */
+  archivedWorkspaceIds?: readonly WorkspaceId[]
 }
 
 /**
@@ -348,11 +362,16 @@ function groupByWorkspace(
   archived: ReadonlySet<SessionId>,
   archivedFilter: ArchivedFilter,
   ungroupedOrder: readonly string[] | undefined,
+  archivedWorkspaces: ReadonlySet<WorkspaceId>,
 ): Group[] {
   const current = currentRowSessionId(list)
   const groups: Group[] = []
   const accounted = new Set<SessionId>()
   for (const workspace of workspaces) {
+    if (archivedWorkspaces.has(workspace.workspaceId)) {
+      for (const id of workspace.sessionIds) accounted.add(id)
+      continue
+    }
     const members: SessionSummary[] = []
     for (const id of workspace.sessionIds) {
       const summary = list.byId[id]
@@ -463,7 +482,10 @@ export function deriveGroups(
     ? undefined
     : owningGroupKey(workspaces, current)
   const groups: GroupNode[] = []
-  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder)) {
+  const archivedWorkspaces = new Set(rowState.archivedWorkspaceIds)
+  for (const g of groupByWorkspace(
+    list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder, archivedWorkspaces,
+  )) {
     const expanded = expandedGroups.has(g.key)
     groups.push({
       key: g.key,
@@ -481,6 +503,54 @@ export function deriveGroups(
     })
   }
   return groups
+}
+
+/**
+ * Derive the trailing Archived section's groups: one per archived Workspace,
+ * in the caller's Workspace order. Every member a grouped list would show
+ * under the `show` filter appears, so the Sessions the Workspace archive moved
+ * (and those archived before it) stay findable under their Workspace.
+ * @param list - sessions list snapshot.
+ * @param workspaces - every Workspace with caller-projected Session order.
+ * @param rowState - registry-global pin, archive, and archived Workspace sets.
+ * @param statuses - unified UI status by Session.
+ * @param view - local expansion arrays; archived groups start folded like any group.
+ * @returns archived Workspace groups, marked `archived`.
+ */
+export function deriveArchivedWorkspaceGroups(
+  list: SessionListState,
+  workspaces: readonly WorkspaceView[],
+  rowState: SessionRowState,
+  statuses: SessionStatuses,
+  view: TreeView,
+): GroupNode[] {
+  const archivedWorkspaces = new Set(rowState.archivedWorkspaceIds)
+  if (archivedWorkspaces.size === 0) return []
+  const archived = new Set(rowState.archivedSessionIds)
+  const pinned = new Set(rowState.pinnedSessionIds)
+  const expandedGroups = new Set(view.expandedGroups)
+  const current = currentRowSessionId(list)
+  return workspaces.filter(workspace => archivedWorkspaces.has(workspace.workspaceId)).map((workspace) => {
+    const members = workspace.sessionIds.flatMap((id) => {
+      const summary = list.byId[id]
+      return summary !== undefined && sessionVisible(summary, current, archived, 'show') ? [summary] : []
+    })
+    const expanded = expandedGroups.has(workspace.workspaceId)
+    return {
+      key: workspace.workspaceId,
+      workspaceId: workspace.workspaceId,
+      cwd: workspace.path,
+      createdAt: Date.parse(workspace.createdAt),
+      label: workspace.title,
+      sessionCount: members.length,
+      expanded,
+      containsCurrent: false,
+      sessions: expanded
+        ? sectionMembers(members, pinned, archived).map(session => sessionNode(session, list, statuses, pinned, archived))
+        : [],
+      archived: true,
+    }
+  })
 }
 
 /**

@@ -5868,6 +5868,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the complete resulting archive set.',
       },
       {
+        signature: '@Remote(\'archiveWorkspace\') archiveWorkspace(request: WorkspaceArchiveWorkspaceRequest): Promise<WorkspaceArchiveWorkspaceValue>',
+        description: 'Archive one Workspace with its member Sessions. Without `stopActivity` a member with running work refuses the archive as `workspace/workspace-active`.',
+        parameters: [{ name: 'request', description: 'Workspace identity to archive and whether to stop member work.' }],
+        returns: 'the complete resulting archived Workspace and Session sets.',
+      },
+      {
+        signature: '@Remote(\'unarchiveWorkspace\') unarchiveWorkspace(request: WorkspaceUnarchiveWorkspaceRequest): Promise<WorkspaceArchiveWorkspaceValue>',
+        description: 'Restore one archived Workspace and the Sessions its archive moved.',
+        parameters: [{ name: 'request', description: 'Workspace identity to unarchive.' }],
+        returns: 'the complete resulting archived Workspace and Session sets.',
+      },
+      {
         signature: '@Remote(\'pinSession\') pinSession(request: WorkspacePinSessionRequest): Promise<WorkspacePinValue>',
         description: 'Surface one known unarchived Session ahead of unpinned Sessions.',
         parameters: [{ name: 'request', description: 'Session identity to pin.' }],
@@ -5987,8 +5999,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'unarchiveSession(sessionId: SessionId): Promise<void>',
-        description: 'Unarchive one session durably by dropping it from the registry-global archive set; the accounting slot was never touched, so the session returns to its recorded position. Unarchiving runs no session-existence check because removing an id cannot introduce an unknown one, so an entry whose session is gone still resolves. An id that is not archived resolves without writing.',
+        description: 'Unarchive one session durably by dropping it from the registry-global archive set; the accounting slot was never touched, so the session returns to its recorded position. Unarchiving runs no session-existence check because removing an id cannot introduce an unknown one, so an entry whose session is gone still resolves. An id that is not archived resolves without writing. A Session that belongs to an archived Workspace brings that Workspace back too (an archived Workspace holds no live Session); the Workspace\'s other Sessions stay archived on their own.',
         parameters: [{ name: 'sessionId', description: 'The session to unarchive.' }],
+        returns: 'resolution after durability.',
+      },
+      {
+        signature: 'archiveWorkspace(workspaceId: WorkspaceId, options: ArchiveSessionOptions = {}): Promise<void>',
+        description: 'Archive one Workspace durably: every member Session not already archived joins the archive set (dropping its pin), and the Workspace is marked archived with the list of Sessions this call archived. Without `stopActivity` each such Session must be inactive: the `workspace/session-activity` waterfall is asked once per Session, and any reported activity rejects with WorkspaceActiveWorkspaceError before anything is written. With `stopActivity` the archive is written first and the `workspace/session-stop` providers are then asked to stop each Session\'s work, as archiveSession does. An already archived Workspace resolves without writing.',
+        parameters: [{ name: 'workspaceId', description: 'The Workspace to archive.' }, { name: 'options', description: 'Whether running work is stopped instead of refusing.' }],
+        returns: 'resolution after durability, any stop requests, and follow-up admission.',
+      },
+      {
+        signature: 'unarchiveWorkspace(workspaceId: WorkspaceId): Promise<void>',
+        description: 'Unarchive one Workspace durably: drop its archived mark and restore the Sessions its archive added that are still archived. Sessions that were archived before the Workspace archive (or archived again on their own since) are not listed in the mark and stay archived. Every restored Session\'s `workspace/session-unarchiving` listeners run before the write; a rejection keeps everything archived. A Workspace that is not archived resolves without writing.',
+        parameters: [{ name: 'workspaceId', description: 'The Workspace to unarchive.' }],
         returns: 'resolution after durability.',
       },
       {
@@ -13106,8 +13130,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkspaceArchiveValue {\n    readonly archivedSessionIds: readonly SessionId[];\n}',
   },
   {
+    name: 'WorkspaceArchiveWorkspaceRequest',
+    declaration: 'export interface WorkspaceArchiveWorkspaceRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly stopActivity?: boolean;\n}',
+  },
+  {
+    name: 'WorkspaceArchiveWorkspaceValue',
+    declaration: 'export interface WorkspaceArchiveWorkspaceValue {\n    readonly archivedWorkspaceIds: readonly WorkspaceId[];\n    readonly archivedSessionIds: readonly SessionId[];\n}',
+  },
+  {
     name: 'WorkspaceBaseline',
-    declaration: 'export interface WorkspaceBaseline {\n    readonly items: readonly WorkspaceView[];\n    readonly archivedSessionIds: readonly SessionId[];\n    readonly pinnedSessionIds: readonly SessionId[];\n}',
+    declaration: 'export interface WorkspaceBaseline {\n    readonly items: readonly WorkspaceView[];\n    readonly archivedSessionIds: readonly SessionId[];\n    readonly pinnedSessionIds: readonly SessionId[];\n    readonly archivedWorkspaceIds?: readonly WorkspaceId[];\n}',
   },
   {
     name: 'WorkspaceByteRange',
@@ -13203,7 +13235,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceFollowIncrement',
-    declaration: 'export type WorkspaceFollowIncrement = {\n    readonly type: \'replace\';\n    readonly value: WorkspaceBaseline;\n} | {\n    readonly type: \'upsert\';\n    readonly workspace: WorkspaceView;\n} | {\n    readonly type: \'remove\';\n    readonly workspaceId: WorkspaceId;\n} | {\n    readonly type: \'order\';\n    readonly workspaceIds: readonly WorkspaceId[];\n} | {\n    readonly type: \'archived\';\n    readonly archivedSessionIds: readonly SessionId[];\n} | {\n    readonly type: \'pinned\';\n    readonly pinnedSessionIds: readonly SessionId[];\n};',
+    declaration: 'export type WorkspaceFollowIncrement = {\n    readonly type: \'replace\';\n    readonly value: WorkspaceBaseline;\n} | {\n    readonly type: \'upsert\';\n    readonly workspace: WorkspaceView;\n} | {\n    readonly type: \'remove\';\n    readonly workspaceId: WorkspaceId;\n} | {\n    readonly type: \'order\';\n    readonly workspaceIds: readonly WorkspaceId[];\n} | {\n    readonly type: \'archived\';\n    readonly archivedSessionIds: readonly SessionId[];\n} | {\n    readonly type: \'pinned\';\n    readonly pinnedSessionIds: readonly SessionId[];\n} | {\n    readonly type: \'archivedWorkspaces\';\n    readonly archivedWorkspaceIds: readonly WorkspaceId[];\n};',
   },
   {
     name: 'WorkspaceInsertBeforeRequest',
@@ -13232,6 +13264,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceUnarchiveSessionRequest',
     declaration: 'export interface WorkspaceUnarchiveSessionRequest {\n    readonly sessionId: SessionId;\n}',
+  },
+  {
+    name: 'WorkspaceUnarchiveWorkspaceRequest',
+    declaration: 'export interface WorkspaceUnarchiveWorkspaceRequest {\n    readonly workspaceId: WorkspaceId;\n}',
   },
   {
     name: 'WorkspaceUnpinSessionRequest',

@@ -428,6 +428,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'sessionId', description: 'Session to unarchive.' }],
       },
       {
+        signature: 'archiveWorkspace(workspaceId: WorkspaceId, options?: { readonly stopActivity?: boolean }): Promise<void>',
+        description: 'Archive a Workspace with its member Sessions; it leaves the active list.',
+        parameters: [{ name: 'workspaceId', description: 'Workspace to archive.' }, { name: 'options', description: '`stopActivity` asks the Host to stop member Sessions\' running work instead of refusing.' }],
+        throws: ['{WorkspaceArchiveError} when the Host refuses; without `stopActivity` running member work fails as `workspace/workspace-active`, its details naming each active Session\'s activity.'],
+      },
+      {
+        signature: 'unarchiveWorkspace(workspaceId: WorkspaceId): Promise<void>',
+        description: 'Unarchive a Workspace and the Sessions its archive moved; Sessions archived on their own stay archived.',
+        parameters: [{ name: 'workspaceId', description: 'Workspace to unarchive.' }],
+      },
+      {
         signature: 'insertSessionBefore( workspaceId: WorkspaceId, sessionId: SessionId, beforeSessionId?: SessionId, ): Promise<WorkspaceView>',
         description: 'Move a Session within one Workspace account.',
         parameters: [{ name: 'workspaceId', description: 'owning Workspace.' }, { name: 'sessionId', description: 'Session to move.' }, { name: 'beforeSessionId', description: 'anchor Session; omitted appends.' }],

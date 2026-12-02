@@ -18,7 +18,7 @@ import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts
 import type { DirectoryFlowOwnerProps, WorkspaceActionRequest, WorkspaceBrowserProps } from '../src/client/contract/slots.ts'
 import { createWorkspaceShortcutControls } from '../src/client/shortcuts.ts'
 import { createWorkspaceViewStore, FLAT_SESSION_ORDER_KEY } from '../src/client/stores.ts'
-import { UNGROUPED_KEY } from '../src/client/tree.ts'
+import { ARCHIVED_WORKSPACES_KEY, UNGROUPED_KEY } from '../src/client/tree.ts'
 import { WorkspaceBrowser } from '../src/client/rows/WorkspaceBrowser.tsx'
 import { renderMenuButton } from './menu-button.tsx'
 import { zh } from '../src/client/locales.ts'
@@ -607,6 +607,35 @@ describe('WorkspaceBrowser', () => {
     expect(b.store.getSnapshot().archivedFilter).toBe('default')
     expect(screen.getByText('kept')).toBeTruthy()
     expect(screen.queryByText('stored')).toBeNull()
+  })
+
+  it('moves an archived Workspace into a folded 已归档 section that expands to the Workspace', () => {
+    const b = mount({
+      useSessions: hook(sessionState([summary('a1', 2), summary('b1', 1)])),
+      useWorkspaces: hook({
+        ...workspaceState([workspace('alpha', ['a1']), workspace('beta', ['b1'])], [sid('a1')]),
+        archivedWorkspaceIds: [wid('alpha')],
+      }),
+    })
+    const section = screen.getByRole('treeitem', { name: '已归档的工作区（1）' })
+    expect(section.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByText('beta')).toBeTruthy()
+    expect(screen.queryByText('alpha')).toBeNull()
+
+    fireEvent.click(section)
+    expect(section.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText('alpha')).toBeTruthy()
+    // The archived Workspace keeps its menu but offers no New Session.
+    expect(screen.queryByRole('button', { name: '在“alpha”中新建会话' })).toBeNull()
+    expect(b.store.getSnapshot().groupExpansion[ARCHIVED_WORKSPACES_KEY]).toBe(true)
+  })
+
+  it('shows no 已归档 section while nothing is archived', () => {
+    mount({
+      useSessions: hook(sessionState([summary('a1', 2)])),
+      useWorkspaces: hook(workspaceState([workspace('alpha', ['a1'])])),
+    })
+    expect(screen.queryByRole('treeitem', { name: /已归档的工作区/ })).toBeNull()
   })
 
   it('仅显示已归档 hides Workspaces without archived Sessions', () => {

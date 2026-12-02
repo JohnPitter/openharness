@@ -19,7 +19,10 @@ const CLIENT_SERVICES: Readonly<Record<string, readonly string[]>> = {
     'openSession', 'openWorkspace', 'forkSession', 'connectWorkspace', 'startSession', 'archiveSession', 'unarchiveSession',
     'pickDirectory', 'listDirectory', 'createDirectory',
   ],
-  workspaces: ['create', 'rename', 'delete', 'insertSessionBefore', 'archiveSession', 'unarchiveSession'],
+  workspaces: [
+    'create', 'rename', 'delete', 'insertSessionBefore', 'archiveSession', 'unarchiveSession',
+    'archiveWorkspace', 'unarchiveWorkspace',
+  ],
 }
 
 const CLIENT_EVENTS = new Set([

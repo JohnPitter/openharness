@@ -72,6 +72,36 @@ export class WorkspaceActiveSessionError extends Error {
   }
 }
 
+/**
+ * An archiveWorkspace request named a Workspace with at least one member
+ * Session that a `workspace/session-activity` listener reported active.
+ * Nothing was written; `sessions` names each active Session and what runs in it.
+ */
+export class WorkspaceActiveWorkspaceError extends Error {
+  /**
+   * @param workspaceId - The Workspace whose archive was refused.
+   * @param sessions - Each active member Session with its reported activity, in membership order.
+   */
+  constructor(
+    readonly workspaceId: WorkspaceId,
+    readonly sessions: readonly { readonly sessionId: SessionId; readonly activity: readonly SessionActivity[] }[],
+  ) {
+    super(`cannot archive workspace '${workspaceId}': ${sessions.length} session(s) are active`)
+    this.name = 'WorkspaceActiveWorkspaceError'
+  }
+}
+
+/** An archiveWorkspace or unarchiveWorkspace request named a Workspace absent from the registry. */
+export class WorkspaceUnknownWorkspaceError extends Error {
+  /**
+   * @param workspaceId - The unknown Workspace id.
+   */
+  constructor(readonly workspaceId: WorkspaceId) {
+    super(`unknown workspace '${workspaceId}'`)
+    this.name = 'WorkspaceUnknownWorkspaceError'
+  }
+}
+
 /** A pinSession request named a session currently in the archive set; pinning and archival are mutually exclusive. */
 export class WorkspaceArchivedSessionPinError extends Error {
   /**
@@ -213,6 +243,11 @@ export class WorkspaceRegistry extends Service {
       this.sessionPaths.set(id, path)
       this.missingSessionPaths.delete(id)
       this.invalidSessionPaths.delete(id)
+    },
+    sessionAttached: async (workspaceId) => {
+      if (this.requireState().archivedWorkspaces.some(entry => entry.workspaceId === workspaceId)) {
+        await this.unarchiveWorkspace(workspaceId)
+      }
     },
   }
 
@@ -422,7 +457,9 @@ export class WorkspaceRegistry extends Service {
    * returns to its recorded position. Unarchiving runs no session-existence
    * check because removing an id cannot introduce an unknown one, so an
    * entry whose session is gone still resolves. An id that is not archived
-   * resolves without writing.
+   * resolves without writing. A Session that belongs to an archived Workspace
+   * brings that Workspace back too (an archived Workspace holds no live
+   * Session); the Workspace's other Sessions stay archived on their own.
    * @param sessionId - The session to unarchive.
    * @returns resolution after durability.
    */
@@ -433,9 +470,111 @@ export class WorkspaceRegistry extends Service {
       const state = this.requireState()
       if (!state.archivedSessionIds.includes(sessionId)) return
       await this.ctx.parallel('workspace/session-unarchiving', { sessionId })
+      const owners = new Set(this.list()
+        .filter(workspace => workspace.sessionIds.includes(sessionId))
+        .map(workspace => workspace.id))
       await this.setState({
         ...state,
         archivedSessionIds: state.archivedSessionIds.filter(id => id !== sessionId),
+        archivedWorkspaces: state.archivedWorkspaces
+          .filter(entry => !owners.has(entry.workspaceId))
+          .map(entry => entry.sessionIds.includes(sessionId)
+            ? { ...entry, sessionIds: entry.sessionIds.filter(id => id !== sessionId) }
+            : entry),
+      })
+    })
+  }
+
+  /**
+   * The archived Workspaces in archive order. An archived Workspace keeps its
+   * registry order slot and record; grouping surfaces show it apart from the
+   * active list.
+   * @returns the archived Workspace ids.
+   */
+  get archivedWorkspaceIds(): readonly WorkspaceId[] {
+    return archivedWorkspaceIdsOf(this.requireState())
+  }
+
+  /**
+   * Archive one Workspace durably: every member Session not already archived
+   * joins the archive set (dropping its pin), and the Workspace is marked
+   * archived with the list of Sessions this call archived. Without
+   * `stopActivity` each such Session must be inactive: the
+   * `workspace/session-activity` waterfall is asked once per Session, and any
+   * reported activity rejects with {@link WorkspaceActiveWorkspaceError}
+   * before anything is written. With `stopActivity` the archive is written
+   * first and the `workspace/session-stop` providers are then asked to stop
+   * each Session's work, as {@link archiveSession} does. An already archived
+   * Workspace resolves without writing.
+   * @param workspaceId - The Workspace to archive.
+   * @param options - Whether running work is stopped instead of refusing.
+   * @returns resolution after durability, any stop requests, and follow-up admission.
+   */
+  archiveWorkspace(workspaceId: WorkspaceId, options: ArchiveSessionOptions = {}): Promise<void> {
+    return this.enqueueOperation(async () => {
+      const workspace = this.entities.get(workspaceId)
+      if (workspace === undefined) throw new WorkspaceUnknownWorkspaceError(workspaceId)
+      if (this.requireState().archivedWorkspaces.some(entry => entry.workspaceId === workspaceId)) return
+      const already = new Set(this.requireState().archivedSessionIds)
+      const sessionIds = workspace.sessionIds.filter(id => !already.has(id))
+      if (options.stopActivity !== true) {
+        const active: { sessionId: SessionId; activity: readonly SessionActivity[] }[] = []
+        for (const sessionId of sessionIds) {
+          const activity = await this.ctx.waterfall(
+            'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
+          )
+          if (activity.length > 0) active.push({ sessionId, activity })
+        }
+        if (active.length > 0) throw new WorkspaceActiveWorkspaceError(workspaceId, active)
+      }
+      const state = this.requireState()
+      const archiving = new Set(sessionIds)
+      await this.setState({
+        ...state,
+        archivedSessionIds: [...state.archivedSessionIds, ...sessionIds],
+        pinnedSessionIds: state.pinnedSessionIds.filter(id => !archiving.has(id)),
+        archivedWorkspaces: [...state.archivedWorkspaces, { workspaceId, sessionIds }],
+      })
+      for (const sessionId of sessionIds) {
+        if (options.stopActivity === true) await this.stopSessionActivity(sessionId)
+        try {
+          await this.ctx.parallel('workspace/session-archived', { sessionId })
+        } catch (error) {
+          this.ctx.logger.warn('Session archived, but archive follow-up admission failed: %s', error)
+        }
+      }
+    })
+  }
+
+  /**
+   * Unarchive one Workspace durably: drop its archived mark and restore the
+   * Sessions its archive added that are still archived. Sessions that were
+   * archived before the Workspace archive (or archived again on their own
+   * since) are not listed in the mark and stay archived. Every restored
+   * Session's `workspace/session-unarchiving` listeners run before the write;
+   * a rejection keeps everything archived. A Workspace that is not archived
+   * resolves without writing.
+   * @param workspaceId - The Workspace to unarchive.
+   * @returns resolution after durability.
+   */
+  unarchiveWorkspace(workspaceId: WorkspaceId): Promise<void> {
+    return this.enqueueOperation(async () => {
+      const entry = this.requireState().archivedWorkspaces.find(item => item.workspaceId === workspaceId)
+      if (entry === undefined) {
+        if (!this.entities.has(workspaceId)) throw new WorkspaceUnknownWorkspaceError(workspaceId)
+        return
+      }
+      const archived = new Set(this.requireState().archivedSessionIds)
+      const restoring = entry.sessionIds.filter(id => archived.has(id))
+      for (const sessionId of restoring) {
+        await this.ctx.parallel('workspace/session-unarchiving', { sessionId })
+      }
+      const state = this.requireState()
+      const restored = new Set(restoring)
+      await this.setState({
+        ...state,
+        archivedSessionIds: state.archivedSessionIds.filter(id => !restored.has(id)),
+        archivedWorkspaces: state.archivedWorkspaces.filter(item => item.workspaceId !== workspaceId),
       })
     })
   }
@@ -507,9 +646,19 @@ export class WorkspaceRegistry extends Service {
       const state = this.requireState()
       const archivedSessionIds = state.archivedSessionIds.filter(id => id !== sessionId)
       const pinnedSessionIds = state.pinnedSessionIds.filter(id => id !== sessionId)
+      const marked = state.archivedWorkspaces.some(entry => entry.sessionIds.includes(sessionId))
       if (archivedSessionIds.length !== state.archivedSessionIds.length
-        || pinnedSessionIds.length !== state.pinnedSessionIds.length) {
-        await this.setState({ ...state, archivedSessionIds, pinnedSessionIds })
+        || pinnedSessionIds.length !== state.pinnedSessionIds.length || marked) {
+        await this.setState({
+          ...state,
+          archivedSessionIds,
+          pinnedSessionIds,
+          archivedWorkspaces: marked
+            ? state.archivedWorkspaces.map(entry => ({
+              ...entry, sessionIds: entry.sessionIds.filter(id => id !== sessionId),
+            }))
+            : state.archivedWorkspaces,
+        })
       }
       for (const workspace of this.list()) {
         await workspace.detachSession(sessionId)
@@ -647,6 +796,10 @@ export class WorkspaceRegistry extends Service {
       pendingMutation: undefined,
       initialized: true,
       workspaceIds: state.workspaceIds.filter(workspaceId => workspaceId !== id),
+      // A deleted registration takes its archived mark along; the Sessions it
+      // archived stay in the archive set, as a deleted Workspace's Sessions keep
+      // their own archive state.
+      archivedWorkspaces: state.archivedWorkspaces.filter(entry => entry.workspaceId !== id),
     }
     await this.setState({
       ...nextState,
@@ -787,6 +940,7 @@ export class WorkspaceRegistry extends Service {
         workspaceIds,
         archivedSessionIds: state.archivedSessionIds,
         pinnedSessionIds: state.pinnedSessionIds,
+        archivedWorkspaces: state.archivedWorkspaces,
       })
     }
     await this.setState({
@@ -794,6 +948,7 @@ export class WorkspaceRegistry extends Service {
       workspaceIds,
       archivedSessionIds: state.archivedSessionIds,
       pinnedSessionIds: state.pinnedSessionIds,
+      archivedWorkspaces: state.archivedWorkspaces,
     })
   }
 
@@ -957,6 +1112,17 @@ export class WorkspaceRegistry extends Service {
     this.operationTail = result.then(() => {}, () => {})
     return result
   }
+}
+
+/**
+ * The archived Workspace ids a registry state names, in archive order, limited
+ * to registered Workspaces so a mark can never surface an unknown id.
+ * @param state - Durable registry state.
+ * @returns archived Workspace ids.
+ */
+export function archivedWorkspaceIdsOf(state: WorkspaceDomainState): WorkspaceId[] {
+  const registered = new Set(state.workspaceIds)
+  return state.archivedWorkspaces.map(entry => entry.workspaceId).filter(id => registered.has(id))
 }
 
 const sameSessionIds = (left: readonly SessionId[], right: readonly SessionId[]): boolean =>
