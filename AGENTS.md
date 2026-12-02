@@ -55,14 +55,32 @@ O que o `0.2.3-alpha.3` mudou e o fork teve de acompanhar:
   condicional à ferramenta visível; o aviso de delegação do Workflow
   (`foregroundWait: never`) está no `guidance` do `tool-subagent`.
 - Novo no upstream e desligado aqui: `remote-connection` (login por QR / link
-  com token / pareamento) — o shell tem o próprio Remote. Ligados (sem conta
-  DeepSeek): `deepseek-auth` (serviço, sem UI), contas de conector
-  (`cli-account`, `mcp-account`, `ui-connector-account`), cartões de ação e
-  recomendações (`action-cards`, `plugin-recommendations`,
-  `creation-recommendations`), `ui-session-panel`.
+  com token / pareamento) — o shell tem o próprio Remote. Também desligados
+  (`disabled: true` em `bundle/web-app/cordis.patch.yml`): os seis cartões de
+  ação/recomendação (`action-cards`, `client-ui-action-cards`,
+  `creation-recommendations`, `client-ui-creation-recommendations`,
+  `plugin-recommendations`, `client-ui-plugin-recommendations`) — anunciam ao
+  modelo os conectores `@deepseek-ai` (Feishu, WeCom, DingTalk, Tencent, Notion,
+  Linear), instalam do npm num clique, têm marca do upstream e o clique grava
+  `action-cards/decision`, que o 0.2.2 não lê — e `mcp-account` (texto "DSH").
+  Para ligar, tire o `disabled: true` das linhas (os seis juntos). Ligados (sem
+  contato com a DeepSeek nem marca visível): `deepseek-auth` (serviço, sem UI;
+  só resolve requests da rota DeepSeek), `cli-account` e `ui-connector-account`
+  (inertes até um plugin registrar uma conta), `ui-session-panel`.
+- O índice `/` do dsh web agora passa pela cerca Host/Origin, que recusa
+  `Sec-Fetch-Site: cross-site`. O iframe do shell (`wails.localhost` →
+  `127.0.0.1`) e um link do Remote aberto de outro site são navegações
+  cross-site: o `harnessproxy` reescreve esse marcador só em navegação
+  GET/HEAD (`normaliseFetchSite`); fetch, POST e WebSocket cross-site continuam
+  recusados. `node scripts/live-proxy-check.mjs` roda os `TestLive*` contra o
+  `dsh-runtime/` staged.
 - Removido no upstream: `ui-settings-plugin-inventory` (Plugins → contagem por
-  grupo e "Ver no preset" do fork saíram junto). Também saíram o parâmetro
-  `cwd` do `subagent` e o `className` do `conversation.hero.brand.mark`; o
+  grupo e "Ver no preset" do fork saíram junto). Também saíram a ferramenta
+  `working_directory` e o parâmetro `cwd` do `subagent` (eram do próprio
+  upstream desde o rc.1; `ed30d274f1` tirou porque só operações do Host movem o
+  workspace — o diretório do modelo movia a fronteira de escrita junto; repor
+  brigaria com o modelo `workspace-root` e cada troca gravaria
+  `workspace-root/change`), e o `className` do `conversation.hero.brand.mark`; o
   corpo do checkpoint de compactação abre no Sidebar (o corpo do marco usa
   `.milestoneBody` em `ui-chat/MessageItem.module.css`).
 - Pontos de toque novos do fork: op `cut` no codec do
@@ -79,10 +97,15 @@ O que o `0.2.3-alpha.3` mudou e o fork teve de acompanhar:
   comportamento do fork; o `danger-full-access` daqui aprova sozinho (`always`).
 - Sessões: o formato continua v4 e o a3 não reescreve nada só por listar/ler
   (testado numa cópia do dsh-home: hashes iguais). Voltar para um exe 0.2.2
-  funciona (lista, settings, OAuth e sessões novas do a3 abrem), **exceto**
-  sessões em que o a3 gravou um dos três tipos que o 0.2.2 não conhece
-  (`workspace-root/change` — mover o diretório/worktree; `action-cards/decision`;
-  `team/mode`): o leitor JSONL do 0.2.2 recusa essas sessões.
+  é **só de ida para sessões que delegaram**: o a3 grava `subagent/catalog`
+  com `version: 3` (campo `name` novo) a cada subagente iniciado (Standard ou
+  Workflow) e o 0.2.2 só aceita 0–2 — a sessão-pai fica "stored log is
+  corrupt: subagent/catalog requires a supported versioned catalog fact"; os
+  filhos abrem. Testado no Windows com turnos reais (provedor mock) e o runtime
+  0.2.2 numa cópia do home. Em uso comum o a3 **não** grava
+  `workspace-root/change`, `action-cards/decision` nem `team/mode` (contagem 0);
+  se gravar (mover diretório/worktree pelo Host), o 0.2.2 recusa a sessão
+  também. Lista, settings, OAuth e sessões sem subagente abrem no 0.2.2.
 - Sessões antigas em formato v0 com `milestone/write` não abrem (a migração
   v0 recusa tipo histórico desconhecido) — já acontece no 0.2.2 instalado; o a3
   não muda isso.
