@@ -1290,7 +1290,7 @@ describe('SessionStore', () => {
   it('replays a committed revision across store reloads without duplicating it', async () => {
     const first = new Context()
     await first.plugin(SessionStore)
-    const original = first.sessions.create(SessionId('reload-revision'))
+    const original = first.sessions.create(brandString<SessionId>('reload-revision'))
     original.append('turn/start', { turn: 1 })
     const user = createUserMessage({ content: [{ type: 'text', text: 'old text' }], source: { kind: 'user' } })
     original.append('user/message', user, { surfaceOp: 'append' })
@@ -1303,7 +1303,7 @@ describe('SessionStore', () => {
 
     const second = new Context()
     await second.plugin(SessionStore)
-    const reloaded = second.sessions.create(SessionId('reload-revision'), { seed: structuredClone([...original.snapshotEvents()]), meta: original.header })
+    const reloaded = second.sessions.create(brandString<SessionId>('reload-revision'), { seed: structuredClone([...original.snapshotEvents()]), meta: original.header })
     const retried = await second.sessions.replaceLatestUserMessage(reloaded, 1, user.id, replacement, 'op-reload')
     expect(retried).toMatchObject({ ...committed, existing: true })
     expect(reloaded.snapshotEvents().filter(event => event.type === 'session/revision')).toHaveLength(1)
@@ -1314,7 +1314,7 @@ describe('SessionStore', () => {
   it('waits for the replacement turn terminal closure before allowing the next revision', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create(SessionId('revision-turn-closure'))
+    const session = ctx.sessions.create(brandString<SessionId>('revision-turn-closure'))
     session.append('turn/start', { turn: 1 })
     const original = createUserMessage({ content: [{ type: 'text', text: 'old' }], source: { kind: 'user' } })
     session.append('user/message', original, { surfaceOp: 'append' })

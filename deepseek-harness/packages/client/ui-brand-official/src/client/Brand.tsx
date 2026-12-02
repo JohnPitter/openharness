@@ -9,8 +9,8 @@ type OfficialBrandMarkProps = HeroBrandMarkOwnerProps & SidebarBrandMarkOwnerPro
  * @param props - Host-supplied mark presentation.
  * @returns the official mascot mark.
  */
-export function OfficialBrandMark({ size, className }: OfficialBrandMarkProps) {
-  return <FishLogo size={size} className={className} />
+export function OfficialBrandMark({ size }: OfficialBrandMarkProps) {
+  return <FishLogo size={size} />
 }
 
 /**

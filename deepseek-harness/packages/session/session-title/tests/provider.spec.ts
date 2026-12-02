@@ -615,11 +615,11 @@ describe('SessionTitleService Provider lifecycle', () => {
     await ctx.plugin(SessionTitleService, CONFIG)
     const generate = vi.fn(async () => ({ title: 'Should not run', messageSeqs: [SessionSeq(1)] }))
     ctx.sessionTitle.register({
-      id: SessionTitleProviderId('metered'),
+      id: brandString<SessionTitleProviderId>('metered'),
       automatic: 'first-prompt',
       generate,
     })
-    const session = ctx.sessions.create(SessionId('metered-title'))
+    const session = ctx.sessions.create(brandString<SessionId>('metered-title'))
     session.append('turn/start', { turn: 1 })
     appendHumanPrompt(session, 'Keep a fallback title here')
     await settle()

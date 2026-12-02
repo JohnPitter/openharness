@@ -22,15 +22,15 @@ type CommandId = CommandNode['commandId']
 
 const COMPACT_KIND: CompactionCheckpointSource['kind'] = 'compact-checkpoint'
 
-interface CompactionEvidence {
-  readonly start?: ConversationMatch
+interface CommandState {
+  readonly command: CommandNode
   readonly summary?: ConversationMatch
   readonly checkpoint?: ConversationMatch
-  readonly ended?: boolean
 }
 
-interface CommandState extends CompactionEvidence {
-  readonly command: CommandNode
+interface CompactionEvidence {
+  readonly summary?: ConversationMatch
+  readonly checkpoint?: ConversationMatch
 }
 
 function commandFromRun(match: ConversationMatch): CommandNode {
@@ -157,10 +157,8 @@ export function updateCompactionState<State extends CompactionEvidence>(
   state: State,
   match: ConversationMatch,
 ): State {
-  if (match.event.type === 'compaction/start') return { ...state, start: match }
   if (match.event.type === 'compaction/summary') return { ...state, summary: match }
   if (compactSource(match.event) !== undefined) return { ...state, checkpoint: match }
-  if (match.event.type === 'compaction/end') return { ...state, ended: true }
   return state
 }
 

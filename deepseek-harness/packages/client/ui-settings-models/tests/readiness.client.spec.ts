@@ -54,6 +54,7 @@ function kimiRow(overrides: Partial<ProviderRow> = {}): ProviderRow {
     },
     configured: true,
     removable: false,
+    adapterNs: 'llm-kimi',
     apiKeyEnv: 'KIMI_API_KEY',
     credential: missingCredential,
     ...overrides,

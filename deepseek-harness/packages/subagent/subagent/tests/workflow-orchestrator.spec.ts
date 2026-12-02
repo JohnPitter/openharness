@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -21,7 +21,7 @@ async function mount(preset = 'workflow'): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   ctx.provide('agentPresets', {
     composedPreset: () => preset,
     composeFrom: () => undefined,
@@ -73,8 +73,8 @@ describe('workflow orchestrator tool restriction', () => {
     restrictWorkflowOrchestrator(parent)
     restrictWorkflowOrchestrator(child)
 
-    expect(ctx.tools.schemas(parent).map(schema => schema.name).sort()).toEqual(['subagent'])
-    expect(ctx.tools.schemas(child).map(schema => schema.name).sort()).toEqual([
+    expect(ctx.tools.getAll(parent).map(definition => definition.name).sort()).toEqual(['subagent'])
+    expect(ctx.tools.getAll(child).map(definition => definition.name).sort()).toEqual([
       'edit', 'grep', 'milestone_write', 'ralph', 'skill', 'subagent', 'subagent_fork',
     ])
   })
@@ -84,7 +84,7 @@ describe('workflow orchestrator tool restriction', () => {
     ctx.tools.register(tool('grep'))
     const agent = await mint(ctx, 'root')
     restrictWorkflowOrchestrator(agent)
-    expect(ctx.tools.schemas(agent).map(schema => schema.name)).toEqual(['grep'])
+    expect(ctx.tools.getAll(agent).map(definition => definition.name)).toEqual(['grep'])
   })
 
   it('tells the worker to gather information and apply changes', () => {

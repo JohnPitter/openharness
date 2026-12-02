@@ -280,9 +280,9 @@ describe('ToolResultPruner session transaction', () => {
   })
 
   it('prunes after the last turn closes, for idle /compact', () => {
-    const closed = Session.create(SessionId('closed'))
+    const closed = Session.create(brandString<SessionId>('closed'))
     appendToolStep(closed, 1, 'a', [{ type: 'text', text: 'A'.repeat(100) }])
     const result = service().pruneSession(closed)
-    expect(result.pruned.map(entry => entry.callId)).toEqual([ToolCallId('a')])
+    expect(result.pruned.map(entry => entry.callId)).toEqual([brandString<ToolCallId>('a')])
   })
 })

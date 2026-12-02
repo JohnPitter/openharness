@@ -440,7 +440,7 @@ describe('web e2e: agent-preset selection', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-agent-preset-header-switch'))
     await page.locator('[class*="titleRow"]').getByRole('button', { name: 'Minimal mode', exact: true }).click()
     await page.getByRole('menuitem', { name: /^Standard mode/ }).first().click()
-    await expect.poll(() => livePreset(scaffold, sessionId(SEED_ID)), { timeout: 15_000 }).toBe('standard')
+    await expect.poll(() => livePreset(scaffold, brandString<sessionId>(SEED_ID)), { timeout: 15_000 }).toBe('standard')
     await expect.poll(() => page.locator('[class*="titleRow"]').getByRole('button', { name: 'Standard mode', exact: true }).count(), {
       timeout: 5_000,
     }).toBe(1)

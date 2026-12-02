@@ -29,6 +29,10 @@ const event = z.object({
   sourceEventSeqs: z.array(z.number().int().nonnegative()).optional(),
   surfaceOp: z.union([z.literal('append'), z.object({
     op: z.literal('replace'), startSeq: z.number().int().nonnegative(), endSeq: z.number().int().nonnegative(),
+  }).strict(), z.object({
+    // OpenHarness: `session/revision` (edit message) carries a cut surface op.
+    op: z.literal('cut'), anchorSeq: z.number().int().nonnegative(), throughSeq: z.number().int().nonnegative(),
+    revision: z.number().int().nonnegative(),
   }).strict()]).optional(),
 }).strict()
 

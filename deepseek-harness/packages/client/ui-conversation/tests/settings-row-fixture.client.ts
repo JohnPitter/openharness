@@ -3,20 +3,19 @@ import { allowAllAccess, bindSnapshotSelector, contextMenuHook } from '@deepseek
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
-import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 
 const useResource = (() => ({ status: 'none' as const, value: undefined, failure: undefined })) as GlobalStandardProps['useResource']
 const usePanelInfo: GlobalStandardProps['usePanelInfo'] = selector => selector({ activePanelId: null })
 
 /** @returns the root-scope standard kit a `settings.general.item` entry receives. */
-export function standardRowProps() {
-  return {
+export function standardRowProps(): GlobalStandardProps {
+  // Rows under test read none of the portal/viewport/theme seats, so they stay absent.
+  const props = {
     usePanelInfo,
     useSessions: bindSnapshotSelector(createSnapshotStore<SessionListState>({
       ids: [], byId: {}, phase: 'ready', projectionsBySession: {},
     })),
-    useSessionStatus: bindSnapshotSelector(createSnapshotStore<SessionStatusSnapshot>(new Map())),
     useSessionRetainInfo: () => undefined,
     useResource,
     useWorkspaces: bindSnapshotSelector(createSnapshotStore<WorkspaceSnapshot>({
@@ -25,4 +24,5 @@ export function standardRowProps() {
     ...allowAllAccess,
     useContextMenu: contextMenuHook(),
   }
+  return props as Partial<GlobalStandardProps> as GlobalStandardProps
 }

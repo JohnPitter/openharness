@@ -782,7 +782,7 @@ describe('dsh-tool-skill', () => {
     const home = await tempDir('tool-already-loaded')
     await writeSkill(join(home, '.dsh/skills'), 'once-skill', 'Once', 'Once body.')
     const ctx = await setup(home)
-    const session = Session.create(SessionId('already-loaded'))
+    const session = Session.create(brandString<SessionId>('already-loaded'))
     const agent = sessionAgent(session)
     openMessageTurn(session)
     const callId = brandString<ToolCallId>('once-load')
@@ -802,7 +802,7 @@ describe('dsh-tool-skill', () => {
     const home = await tempDir('tool-failed-then-retry')
     await writeSkill(join(home, '.dsh/skills'), 'retry-skill', 'Retry', 'Retry body.')
     const ctx = await setup(home)
-    const session = Session.create(SessionId('failed-then-retry'))
+    const session = Session.create(brandString<SessionId>('failed-then-retry'))
     const agent = sessionAgent(session)
     openMessageTurn(session)
     const failedId = brandString<ToolCallId>('failed-load')
@@ -816,7 +816,7 @@ describe('dsh-tool-skill', () => {
     const home = await tempDir('tool-malformed-prior')
     await writeSkill(join(home, '.dsh/skills'), 'fresh-skill', 'Fresh', 'Fresh body.')
     const ctx = await setup(home)
-    const session = Session.create(SessionId('malformed-prior'))
+    const session = Session.create(brandString<SessionId>('malformed-prior'))
     const agent = sessionAgent(session)
     openMessageTurn(session)
     let step = 0
@@ -838,7 +838,7 @@ describe('dsh-tool-skill', () => {
       source: 'runtime',
       content: 'Gated body.',
     })
-    const session = Session.create(SessionId('hide-from-model'))
+    const session = Session.create(brandString<SessionId>('hide-from-model'))
     const agent = sessionAgent(session)
     openMessageTurn(session)
     expect(JSON.stringify(await composePrefixForAgent(ctx, agent))).toContain('gated-skill')

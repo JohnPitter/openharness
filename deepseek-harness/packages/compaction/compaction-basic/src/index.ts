@@ -17,7 +17,6 @@ import type { Agent, ModelSelection, PreStepDecision } from '@deepseek-ai/dsh-ag
 import type { CommandId } from '@deepseek-ai/dsh-commands/types'
 // Type-only: makes the optional sibling service available to `ctx.get()`.
 import type {} from '@deepseek-ai/dsh-compaction-tool-result-pruner'
-import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { MILESTONE_TITLES_PROJECTION_KEY, milestoneTitlesProjection } from '@deepseek-ai/dsh-tool-milestone'
 import { answeredRouteProjectionDefinition } from './answered-route.ts'
 import type { AnsweredRoute } from './answered-route.ts'
@@ -193,6 +192,7 @@ export class BasicCompactionEngine extends CompactionEngine {
   readonly config: ResolvedConfig
   /** Recorded milestone titles, when the host provides session projections. */
   private milestoneTitles: ProjectionHandle<readonly string[]> | undefined
+  private readonly milestoneTitlesReady: Promise<ProjectionHandle<readonly string[]>>
   /** Raw live fields the settings forms edit; read at event time. */
   private readonly liveFields: Pick<BasicCompactionConfig, 'auto' | 'thresholdPercent'>
 
@@ -207,16 +207,11 @@ export class BasicCompactionEngine extends CompactionEngine {
     this.config = resolveConfig(config)
     this.liveFields = { auto: config.auto, thresholdPercent: config.thresholdPercent }
     this.answeredRoute = this.ctx.sessionProjections.register(answeredRouteProjectionDefinition)
-    this._registerAutomaticCompaction()
-  }
-
-  /** Share the milestone-title projection so checkpoints keep the milestone index. */
-  protected async [Service.init](): Promise<void> {
-    const projections = this.ctx.get('sessionProjections')
-    if (projections === undefined) return
-    this.milestoneTitles = await projections.register<typeof MILESTONE_TITLES_PROJECTION_KEY, readonly string[]>(
+    // OpenHarness: share the milestone-title projection so checkpoints keep the milestone index.
+    this.milestoneTitlesReady = this.ctx.sessionProjections.register<typeof MILESTONE_TITLES_PROJECTION_KEY, readonly string[]>(
       milestoneTitlesProjection,
     )
+    this._registerAutomaticCompaction()
   }
 
   /** Current volatile settings overlay. */
@@ -236,9 +231,10 @@ export class BasicCompactionEngine extends CompactionEngine {
     return overlayAutomaticEnabled(DEFAULT_COMPACTION_AUTO, this.userSettings())
   }
 
-  /** Fail plugin activation when the answered-route projection cannot register. */
+  /** Fail plugin activation when the answered-route or milestone-title projection cannot register. */
   protected async [Service.init](): Promise<void> {
     await this.answeredRoute
+    this.milestoneTitles = await this.milestoneTitlesReady
   }
 
   /**

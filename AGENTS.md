@@ -5,13 +5,13 @@ App desktop (Wails v2) que empacota o **DeepSeek Harness** original (TypeScript,
 (node.exe embutido + árvore de runtime buildada) e a UI web oficial
 (`apps/web`) é exibida num iframe dentro do shell.
 
-**Base upstream:** `dsh-v0.2.2-rc.5` (github.com/deepseek-ai/deepseek-harness).
+**Base upstream:** `dsh-v0.2.3-alpha.3` (github.com/deepseek-ai/deepseek-harness).
 O fork foi rebaseado do `dsh-v0.1.1-rc.2` por merge 3-way: os recursos do
 OpenHarness vivem por cima da arquitetura 0.2 (ApiProxy → `packages/api/*`
 controllers, `client/runtime` → `client/connection`/`store`/`ui-session`,
 `ui-conversation` dividido com `ui-chat`, `agent-presets` →
 `agent-preset` + `agent-preset-registry`, sem `invariant.ts`). Depois subiu de
-`rc.1` para `rc.5` do mesmo jeito (commit sintético com o `deepseek-harness/`
+`rc.1` para `rc.5` e de `rc.5` para `0.2.3-alpha.3` do mesmo jeito (commit sintético com o `deepseek-harness/`
 puro de cada tag; `pnpm-lock.yaml` e `snapshots/web/**/*.jsonl` vêm do
 upstream e o lock é regenerado pelo install). Para o próximo upgrade, repita o
 merge 3-way com base = tag upstream atual do fork.
@@ -31,9 +31,37 @@ O que o `rc.5` mudou e o fork teve de acompanhar:
   conta DeepSeek) e o quadro da baleia na home (`conversation.hero.frame`,
   não registrado pelo `ui-brand-official`). O Standard carrega também a skill
   `dsh-doc` do upstream (`dsh-agent-preset/skills`) ao lado do J-Space.
-- Presets: `tool-office` (Standard, PTC, Workflow) e `interrupt: false` no
-  `tool-subagent-control`; o planejador Workflow também não vê `wait_agent`
-  nem `office_*`.
+- Presets: `tool-document` (ex-`tool-office`; Standard, PTC, Workflow) e
+  `interrupt: false` no `tool-subagent-control`; o planejador Workflow também
+  não vê `wait_agent` nem `document_*`.
+
+O que o `0.2.3-alpha.3` mudou e o fork teve de acompanhar:
+
+- Código movido: validação de envelope de sessão em `core/session/src/validation.ts`
+  e erros em `fork-error.ts` (o `session/revision` e o `SessionRevisionError`
+  do fork vivem lá); metadados da lista em `session-query/src/list-metadata.ts`;
+  engine do store em `client/store/src/client/index.ts` (persistência
+  `transient` + merge do fork); tipos de preset em `agent-preset-registry/src/types.ts`.
+- `ui-slots` / `ui-primitives` / `ui-dockkit` só por `/client` (o
+  `verify-client-packages` recusa a raiz).
+- Compactação automática usa o nó `compaction-progress` do upstream; a barra de
+  progresso do fork aparece no estado `running` (`startedAt`). A compactação por
+  troca de modelo foi para `agent/pre-step` e continua respeitando `compactionAuto`.
+- Configurações → Geral virou grupos (`settings.general.group.*`); as linhas do
+  fork (som, compactação) ficam no grupo sem título `settings.general.item`.
+- `ModelSelect`: painéis viraram objetos (`{ kind }`); o J-space é `{ kind: 'jspace' }`.
+  O slot `conversation.input.meterCenter` entra em `inputBarChildren`.
+- Orientação de ferramenta (`text` + `retirement`): o fork mantém o texto
+  condicional à ferramenta visível; o aviso de delegação do Workflow
+  (`foregroundWait: never`) está no `guidance` do `tool-subagent`.
+- Novo no upstream e desligado aqui: `remote-connection` (login por QR / link
+  com token / pareamento) — o shell tem o próprio Remote. Ligados (sem conta
+  DeepSeek): `deepseek-auth` (serviço, sem UI), contas de conector
+  (`cli-account`, `mcp-account`, `ui-connector-account`), cartões de ação e
+  recomendações (`action-cards`, `plugin-recommendations`,
+  `creation-recommendations`), `ui-session-panel`.
+- Removido no upstream: `ui-settings-plugin-inventory` (Plugins → contagem por
+  grupo e "Ver no preset" do fork saíram junto).
 
 ## Arquitetura
 

@@ -291,7 +291,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   ctx.systemPrompt.section({
     name: 'tool:bash',
     order: ctx.systemPrompt.getSectionOrder('TOOL_BASH'),
-    text: ({ scope, toolSet }) => ctx.tools.get('bash', scope, toolSet) === undefined
+    text: ({ scope }) => ctx.tools.get('bash', scope) === undefined
       ? ''
       : 'Check the [exit code: N] marker on every bash result; investigate failures before moving on.',
     retirement: 'The bash tool is no longer available. Its guidance no longer applies.',

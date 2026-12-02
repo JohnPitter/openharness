@@ -1063,7 +1063,7 @@ describe('ui-agent-preset apply', () => {
     const label = (slots.entries('conversation.session.header.actions')[0]!
       .inject as unknown as () => AgentPresetLabelInjected)()
 
-    await label.select(SessionId('s1'), 'minimal')
+    await label.select(brandString<SessionId>('s1'), 'minimal')
 
     expect(calls).toContain('select:minimal')
   })
@@ -1079,7 +1079,7 @@ describe('ui-agent-preset apply', () => {
     const label = (slots.entries('conversation.session.header.actions')[0]!
       .inject as unknown as () => AgentPresetLabelInjected)()
 
-    await expect(label.select(SessionId('s1'), 'minimal')).rejects.toThrow('selection refused')
+    await expect(label.select(brandString<SessionId>('s1'), 'minimal')).rejects.toThrow('selection refused')
   })
 
   it('stages the creator preset and starts a session from the section', async () => {

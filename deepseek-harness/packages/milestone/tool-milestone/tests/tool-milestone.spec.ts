@@ -1,5 +1,5 @@
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -24,7 +24,7 @@ async function setup(): Promise<Context> {
   await ctx.plugin(SessionStore)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(tool)
   return ctx
@@ -56,7 +56,7 @@ function callMilestone(
 describe('dsh-tool-milestone', () => {
   it('registers milestone_write with title, body, and optional anchorSeq', async () => {
     const ctx = await setup()
-    const schema = ctx.tools.schemas().find(s => s.name === 'milestone_write')
+    const schema = ctx.tools.getAll().find(s => s.name === 'milestone_write')
     expect(schema).toBeDefined()
     const props = (schema!.parameters as { properties?: Record<string, unknown> }).properties ?? {}
     expect(Object.keys(props).sort()).toEqual(['anchorSeq', 'body', 'title'])
@@ -177,12 +177,12 @@ describe('dsh-tool-milestone', () => {
     await ctx.plugin(SessionStore)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(SessionProjectionRegistry)
     const fiber = await ctx.plugin(tool)
-    expect(ctx.tools.schemas().some(s => s.name === 'milestone_write')).toBe(true)
+    expect(ctx.tools.getAll().some(s => s.name === 'milestone_write')).toBe(true)
     await fiber.dispose()
-    expect(ctx.tools.schemas().some(s => s.name === 'milestone_write')).toBe(false)
+    expect(ctx.tools.getAll().some(s => s.name === 'milestone_write')).toBe(false)
   })
 
   it('skips non-milestone events when folding titles', async () => {

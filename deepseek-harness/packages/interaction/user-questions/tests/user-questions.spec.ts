@@ -325,13 +325,13 @@ describe('UserQuestionService', () => {
     await expect(ctx.userQuestions.askTimed({
       questions: [{ id: 'pkg', question: 'Which?', options: [{ label: 'a' }, { label: 'b (Recommended)' }] }],
       agent: child,
-    }, ToolCallId('timed-delegated'), 60_000)).resolves.toEqual({
+    }, brandString<ToolCallId>('timed-delegated'), 60_000)).resolves.toEqual({
       answers: [{ id: 'pkg', selected: ['b (Recommended)'] }],
     })
     await expect(ctx.userQuestions.askTimed({
       questions: [{ id: 'notes', question: 'Anything else?' }],
       agent: child,
-    }, ToolCallId('timed-delegated-optionless'), 60_000)).rejects.toMatchObject({ code: 'DELEGATED_CALLER' })
+    }, brandString<ToolCallId>('timed-delegated-optionless'), 60_000)).rejects.toMatchObject({ code: 'DELEGATED_CALLER' })
     expect(p.ask).not.toHaveBeenCalled()
   })
 

@@ -6,7 +6,9 @@
     "tsBuildInfoFile": "lib/tsconfig.client.tsbuildinfo"
   },
   "include": [
-    "src"
+    "src/client",
+    "src/css-modules.d.ts",
+    "src/jspace-settings.ts"
   ],
   "references": [
     {

@@ -168,6 +168,7 @@ describe('ContextMeter', () => {
       <ContextMeter
         useProjection={projections({ contextPressure: { pressureTokens: 32_000, contextWindow: 128_000 } })}
         t={t}
+        Portal={Portal}
         center={<span data-testid="inner-ring">inner</span>}
       />,
     )

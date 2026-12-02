@@ -950,7 +950,7 @@ describe('dsh-tool-subagent local activation', () => {
 
   it('never waits and keeps the planner ready for new instructions when foregroundWait is never', async () => {
     const { ctx, parent } = await continuableSetup({ foregroundWait: 'never' })
-    const schema = ctx.tools.schemas().find(s => s.name === 'subagent')!
+    const schema = ctx.tools.getAll().find(s => s.name === 'subagent')!
     const properties = (schema.parameters as { properties?: Record<string, unknown> }).properties ?? {}
     expect(properties.run_in_background).toBeUndefined()
     const assembly = await ctx.systemPrompt.assemble(assembleContextFor(parent))

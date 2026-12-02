@@ -13,7 +13,7 @@ interface CompactionCommandCardProps extends CommandRowOwnerProps {
 
 /** Render one manual compaction lifecycle without duplicating its checkpoint marker. */
 export function CompactionCommandCard({ node, compaction, openCompaction, t }: CompactionCommandCardProps) {
-  if (compaction !== undefined && compaction.running !== true) {
+  if (compaction !== undefined) {
     return (
       <CompactionItem
         node={compaction}

@@ -196,7 +196,7 @@ export class ModelDirectory {
     const selection = projected.next ?? defaultSelection
     const routable = selection !== undefined && catalog.value.groups.some(group => group.id === selection.provider
       && group.models.some(model => model.id === selection.model))
-    const group = catalog.value.groups.find(candidate => candidate.id === selection.provider)
+    const group = selection === undefined ? undefined : catalog.value.groups.find(candidate => candidate.id === selection.provider)
     this.store.set({
       current: selection ?? null,
       ...retainedEffort === undefined ? {} : { retainedEffort },

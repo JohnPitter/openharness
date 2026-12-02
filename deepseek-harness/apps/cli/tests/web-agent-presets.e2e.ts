@@ -807,7 +807,7 @@ describe('the shipped Web composition', () => {
 
     for (const id of ['standard', 'ptc', 'workflow'] as const) {
       const handle = await ctx.agents.create({
-        sessionId: SessionId(`preset-jspace-${id}-${randomUUID()}`),
+        sessionId: brandString<SessionId>(`preset-jspace-${id}-${randomUUID()}`),
         setup: agentCtx => ctx.agentPresets.mount(agentCtx, id).then(() => undefined),
       })
       try {
@@ -822,7 +822,7 @@ describe('the shipped Web composition', () => {
 
   it('tells the workflow orchestrator to delegate one or two tasks through subagent only', async () => {
     const handle = await ctx.agents.create({
-      sessionId: SessionId(`preset-workflow-delegate-${randomUUID()}`),
+      sessionId: brandString<SessionId>(`preset-workflow-delegate-${randomUUID()}`),
       setup: agentCtx => ctx.agentPresets.mount(agentCtx, 'workflow').then(() => undefined),
     })
     try {

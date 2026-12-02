@@ -350,7 +350,7 @@ export const WORKFLOW_ORCHESTRATOR_WORK_TOOLS = [
  * root workflow agent.
  * Children join the same standing mount as siblings rather than nesting under
  * this agent's scope, so they keep the full catalog. No-ops when the agent is
- * not a depth-0 workflow session or those tools are not registered.
+ * not a depth-0 workflow session or no tool service is mounted.
  * Must not throw: `agent/created` listeners that throw veto publication.
  * @param agent - the agent that just published.
  */
@@ -359,12 +359,9 @@ export function restrictWorkflowOrchestrator(agent: Agent): void {
   // this listener never vetoes an unrelated publication.
   if (agent.ctx.get('agentPresets')?.composedPreset(agent.ctx) !== 'workflow') return
   if (delegationDepthOf(agent) !== 0) return
-  const tools = agent.ctx.get('tools')
-  if (tools === undefined) return
-  const visible = new Set(tools.schemas(agent).map(schema => schema.name))
-  const deny = WORKFLOW_ORCHESTRATOR_WORK_TOOLS.filter(name => visible.has(name))
-  if (deny.length === 0) return
-  agent.ctx.tools.restrict({ deny })
+  if (agent.ctx.get('tools') === undefined) return
+  // `deny` accepts names nothing offers yet, so tools mounted later stay hidden too.
+  agent.ctx.tools.restrict({ deny: [...WORKFLOW_ORCHESTRATOR_WORK_TOOLS] })
 }
 
 function workflowWorkerPersona(parent: Agent): string | undefined {

@@ -27,19 +27,16 @@ interface CompactionState {
   readonly ended?: ConversationMatch
   readonly summary?: ConversationMatch
   readonly checkpoint?: ConversationMatch
-  readonly ended?: boolean
 }
 
 function fallbackState(context: ConversationNodeContext<CompactionState>): CompactionState {
   const ended = context.matches.find(match => match.event.type === 'compaction/end')
   const summary = context.matches.find(match => match.event.type === 'compaction/summary')
   const checkpoint = context.matches.find(match => compactSource(match.event) !== undefined)
-  const ended = context.matches.some(match => match.event.type === 'compaction/end')
   return {
     ...ended === undefined ? {} : { ended },
     ...summary === undefined ? {} : { summary },
     ...checkpoint === undefined ? {} : { checkpoint },
-    ...ended ? { ended: true } : {},
   }
 }
 

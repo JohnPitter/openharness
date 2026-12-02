@@ -684,7 +684,7 @@ describe('ask_user_question tool', () => {
 
     const result = await executeToolFixture(ctx, {
       signal: testToolSignal,
-      callId: ToolCallId('ask-delegated-recommended'),
+      callId: brandString<ToolCallId>('ask-delegated-recommended'),
       name: 'ask_user_question',
       arguments: {
         questions: [{

@@ -5,9 +5,9 @@ import type { CommandNode, CompactionSummaryNode } from '@deepseek-ai/dsh-client
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { CompactionCommandCard } from '../src/client/chat/CompactionCommandCard.tsx'
-import { CompactionItem } from '../src/client/chat/CompactionItem.tsx'
 import {
   COMPACTION_PROGRESS_DEADLINE_MS,
+  CompactionProgressBar,
   compactionProgressPercent,
 } from '../src/client/chat/CompactionProgress.tsx'
 import { zh } from '../src/client/locale.ts'
@@ -44,7 +44,7 @@ describe('running compaction progress', () => {
       args: null,
       outcome: null,
     }
-    render(<CompactionCommandCard node={node} t={t} />)
+    render(<CompactionCommandCard node={node} openCompaction={undefined} t={t} />)
     const bar = screen.getByRole('progressbar')
     expect(bar.getAttribute('aria-valuenow')).toBe('18')
     expect(bar.getAttribute('aria-label') ?? '').toMatch(/正在压缩/)
@@ -64,12 +64,11 @@ describe('running compaction progress', () => {
       kind: 'compaction',
       seq: 8,
       time: 1_700_000_000_000,
-      summary: 'facts',
       summaryEventSeq: 7,
       shadowedItemCount: 4,
       shadowedTokenCount: 20,
     }
-    render(<CompactionCommandCard node={node} compaction={compaction} t={t} />)
+    render(<CompactionCommandCard node={node} compaction={compaction} openCompaction={undefined} t={t} />)
     expect(screen.queryByRole('progressbar')).toBeNull()
     expect(screen.getByText(/4/)).toBeTruthy()
   })
@@ -84,23 +83,13 @@ describe('running compaction progress', () => {
       args: null,
       outcome: { kind: 'error', text: 'Compaction cancelled.' },
     }
-    render(<CompactionCommandCard node={node} t={t} />)
+    render(<CompactionCommandCard node={node} openCompaction={undefined} t={t} />)
     expect(screen.queryByRole('progressbar')).toBeNull()
     expect(screen.getByText('Compaction cancelled.')).toBeTruthy()
   })
 
   it('ticks the bar while automatic compaction is locked', async () => {
-    const node: CompactionSummaryNode = {
-      kind: 'compaction',
-      seq: 8,
-      time: 1_700_000_000_000,
-      summary: null,
-      summaryEventSeq: null,
-      shadowedItemCount: null,
-      shadowedTokenCount: null,
-      running: true,
-    }
-    render(<CompactionItem node={node} t={t} />)
+    render(<CompactionProgressBar startedAt={1_700_000_000_000} t={t} />)
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('0')
     await act(async () => {
       vi.advanceTimersByTime(250)

@@ -87,7 +87,7 @@ describe('foldRequestHeader', () => {
 
 describe('revision projection', () => {
   it('C/D: rebuilds header, context, messages, and tool surface from the retained prefix', () => {
-    const session = Session.create(SessionId('revision-projection'))
+    const session = Session.create(brandString<SessionId>('revision-projection'))
     session.append('turn/start', { turn: 1 })
     const old = session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'old request' }], source: { kind: 'user' },

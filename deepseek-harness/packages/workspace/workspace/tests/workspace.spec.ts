@@ -1225,13 +1225,13 @@ describe('registry-global session archive', () => {
     const dir = await makeDir('unarchive-home')
     const result = await harness({ sessions: [header('kept', dir, 100), header('gone', dir, 200)] })
     const workspace = result.registry.list()[0]!
-    await result.registry.archiveSession(SessionId('gone'))
-    await result.registry.unarchiveSession(SessionId('gone'))
+    await result.registry.archiveSession(brandString<SessionId>('gone'))
+    await result.registry.unarchiveSession(brandString<SessionId>('gone'))
     expect(result.registry.archivedSessionIds).toEqual([])
     expect(workspace.sessionIds).toContain('gone')
     expect(storedState(result.pool).archivedSessionIds).toEqual([])
     const changes = result.changes.filter(change => change.table === '').length
-    await result.registry.unarchiveSession(SessionId('gone'))
+    await result.registry.unarchiveSession(brandString<SessionId>('gone'))
     expect(result.changes.filter(change => change.table === '').length).toBe(changes)
   })
 
@@ -1239,9 +1239,9 @@ describe('registry-global session archive', () => {
     const dir = await makeDir('forget-home')
     const result = await harness({ sessions: [header('kept', dir, 100), header('gone', dir, 200)] })
     const workspace = result.registry.list()[0]!
-    await result.registry.archiveSession(SessionId('gone'))
+    await result.registry.archiveSession(brandString<SessionId>('gone'))
     expect(workspace.sessionIds).toContain('gone')
-    await result.registry.forgetSession(SessionId('gone'))
+    await result.registry.forgetSession(brandString<SessionId>('gone'))
     expect(result.registry.archivedSessionIds).toEqual([])
     expect(workspace.sessionIds).not.toContain('gone')
   })

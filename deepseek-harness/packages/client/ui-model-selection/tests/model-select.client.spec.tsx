@@ -1174,6 +1174,7 @@ describe('ModelSelect J-space toggle', () => {
     const jspace = jspaceControl(true)
     const set = vi.spyOn(jspace, 'set')
     render(<ModelSelect
+      {...responsiveHooks()}
       locked={false}
       available
       directory={directory}
@@ -1205,6 +1206,7 @@ describe('ModelSelect J-space toggle', () => {
     const directory = createSnapshotStore<ModelDirectoryState>(state())
     const worker = createSnapshotStore({ current: null, status: 'ready' as const, error: null })
     render(<ModelSelect
+      {...responsiveHooks()}
       locked={false}
       available
       directory={directory}
@@ -1233,6 +1235,7 @@ describe('ModelSelect J-space toggle', () => {
   it('opens Model as the first root menu row', () => {
     const directory = createSnapshotStore(state())
     render(<ModelSelect
+      {...responsiveHooks()}
       locked={false}
       available
       directory={directory}

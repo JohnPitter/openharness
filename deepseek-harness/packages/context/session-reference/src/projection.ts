@@ -58,7 +58,7 @@ function projectSessionConversation(snapshot: SessionSurfaceSnapshot): Projected
       case 'tool/result':
         break
       case 'session/revision': {
-        const text = textContent(event.data.replacement.content)
+        const text = extractTextContent(event.data.replacement.content, { separator: '\n' })
         if (text !== '') conversation.push({ role: 'user', text, checkpoint: false, originalText: text, omittedBytes: 0 })
         break
       }

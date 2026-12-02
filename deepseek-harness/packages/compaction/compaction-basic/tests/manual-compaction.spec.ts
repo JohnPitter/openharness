@@ -432,7 +432,7 @@ describe('compactNow transaction and failure classification', () => {
     ctx.llm.registerAdapter([MODEL], new TextAdapter())
     vi.spyOn(ctx.sessions, 'flush').mockResolvedValue(false)
     const compact = new GatedCompactionEngine(ctx, { auto: false })
-    const session = ctx.sessions.create(SessionId('idle-prune'))
+    const session = ctx.sessions.create(brandString<SessionId>('idle-prune'))
     const callId = ToolCallId('subagent')
     session.append('turn/start', { turn: 1 })
     session.append('user/message', createUserMessage({
