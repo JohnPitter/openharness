@@ -252,6 +252,20 @@ e entram por **Adicionar provedor** — mesmos modelos, cobrança pay-per-token.
 Composição em `packages/bundle/base/cordis.patch.yml` (`llm-pi-ai.config.providers`).
 `catalog:` herda a tabela de modelos de outro vendor (Claude Code herda `anthropic`).
 
+**pi-ai 1.7.0** (`@earendil-works/pi-ai`, patch local
+`patches/@earendil-works__pi-ai@1.7.0.patch` — só a parte do thought-signature
+Gemini; o streaming incremental de argumentos agora é nativo). A tabela de
+modelos vem do pacote: o 1.7.0 traz `claude-fable-5-2` (Claude Code via
+`anthropic`) e `gpt-6.1-terra` / `gpt-6.2-astra` / `gpt-6.2-sol` no Codex, e
+**tira `gpt-5.5` e `gpt-5.3-codex-spark` do Codex**. Num bump, confira as
+tabelas `openai-codex`/`anthropic` de `dist/models.generated.js` do pacote velho
+e do novo, os gates de compat (`catalog.ts`) e `provider-data.generated.ts`.
+Settings → Models: rota de catálogo **sem lista própria** mostra o catálogo
+como linhas só-leitura; rota com **lista adotada** (gravada no settings) é
+avisada de quantos modelos do catálogo faltam, com botão explícito para
+acrescentá-los — o config gravado nunca é reescrito sozinho, então quem adotou
+uma lista no 1.3.0 só vê os modelos novos depois de clicar.
+
 | UI | rota pi-ai | chave | o que é |
 |--------|-------------|-------|---------|
 | Claude Code | `claude-code` | `CLAUDE_CODE_OAUTH_TOKEN` | Plano Pro/Max (`claude setup-token`, `sk-ant-oat…`) |
@@ -374,6 +388,46 @@ go vet ./...  # lint
   montado pelos presets lê dele o que o próprio Config não fixa) ainda
   resume; overflow e `/compact` limitam o intervalo para o summarizer caber.
   A unidade vem do adapter (`metering`), não do nome do provedor.
+- **Arquivar espaço de trabalho:** menu da linha do workspace (Renomear /
+  Mostrar na pasta / Arquivar espaço de trabalho / Excluir). Arquivar arquiva
+  todas as sessões dele e grava quais moveu (`archivedWorkspaces` no estado do
+  domínio `workspace`, em `storages/workspace.json`; campo zod aditivo, padrão
+  `[]`). Trabalho em execução recusa com `workspace/workspace-active`; o cliente
+  confirma listando as sessões que serão paradas. Arquivados vão para a seção
+  recolhida "Arquivados", cujo menu desarquiva — e restaura só as sessões que o
+  arquivamento moveu (sessões arquivadas uma a uma continuam arquivadas). Criar
+  sessão nova no workspace (ou reabrir a pasta) desarquiva. Código em
+  `packages/workspace/workspace`, `api/workspace-controller`,
+  `client/ui-workspace` (`session-actions/ArchiveWorkspace.tsx`). Domínio
+  continua `version: 2`: testado, um exe 0.2.2 abre um home com workspace
+  arquivado pelo a3 sem erro e o campo sobrevive ao boot do 0.2.2 (lá o
+  workspace só aparece desarquivado).
+- **"Mostrar na pasta"** (provider `open-in-app.workspace`) espera o
+  `GET open-in-app/apps`, que o Host responde só depois de detectar os apps
+  instalados (≈2,5 s na primeira vez no Windows, 0.2.2 e a3 iguais); o cliente
+  pré-carrega no boot, mas o menu de contexto dá 1 s de resolução
+  (`ui-context-menu.resolutionTimeoutMs`): aberto antes da detecção terminar, o
+  item some e sai o toast "Não foi possível concluir a ação". Não é regressão
+  (mesmo código e mesma latência no 0.2.2); no exe, com o boot assentado, o
+  menu traz Renomear / Mostrar na pasta / Arquivar / Excluir sem toast.
+- **Linha de status do composer:** hover ou foco em qualquer parte da linha
+  (pílulas de estatística, medidor de contexto) abre um popover só com todas as
+  leituras: Contexto (percentual, ~usado / janela), Cota do plano (cada janela
+  com percentual, requests e reset; some se a rota não tem cota) e Estatísticas
+  da sessão. É tooltip sem ponteiro ancorado na linha, então os diálogos de
+  clique das pílulas e do medidor continuam; clique/Escape fecha, diálogo aberto
+  o mantém fechado. Dois slots do fork levam as partes entre pacotes sem
+  import: `conversation.input.meterDetail` (seções do popover —
+  `ui-model-selection` põe a cota, `ui-chat` a sessão) e
+  `conversation.input.meterSummary` (a janela de cota principal como valor curto
+  depois do percentual, ex. "0% semanal", visível sem hover). O `QuotaRing`
+  mantém o `aria-label` mas não tem mais `<title>` SVG. Coluna estreita
+  (≤480px, `ConversationRoot.module.css`): o fork reduz
+  `--dsh-composer-side-clearance` para **12px, não menos** — os painéis de
+  clique das pílulas abrem na borda esquerda da pílula com inset de 12px da
+  janela; com 8px o painel "Estatísticas da sessão" passava do inset (falhava o
+  e2e `context-meter` "Chat statistics: true", já na base). Esse e2e precisa
+  dos browsers do Playwright da versão instalada (`playwright install`).
 - **Busca na web:** padrão é DuckDuckGo (HTML, sem chave). A busca nativa
   DeepSeek fica desativada; ela cobra saldo DeepSeek mesmo se o chat for Kimi.
 - **J-Space:** skill empacotada em `packages/bundle/web-app/skills/j-space`
