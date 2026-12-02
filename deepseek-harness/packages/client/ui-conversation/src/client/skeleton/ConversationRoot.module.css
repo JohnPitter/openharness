@@ -780,7 +780,10 @@
     max-width: 120px;
   }
 
+  /* 12px, not less: the composer's stat pills sit at this clearance and their
+     anchored panels (ui-chat stat-dialog) open at the pill's left edge with a
+     12px window inset; a smaller clearance pushes them past that inset. */
   .scrollBody {
-    --dsh-composer-side-clearance: 8px;
+    --dsh-composer-side-clearance: 12px;
   }
 }
