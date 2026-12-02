@@ -687,6 +687,34 @@
   line-height: 18px;
 }
 
+/* Read-only rows of the installed catalog, shown while a route has no list of its own. */
+.modelCatalogList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.modelCatalogItem {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-lg);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.modelCatalogItem code {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+}
+
 .modelList {
   --model-row-gap: 12px;
   container-type: inline-size;
