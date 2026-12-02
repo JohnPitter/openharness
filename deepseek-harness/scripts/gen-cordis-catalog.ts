@@ -1215,6 +1215,7 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   LlmMetering: 'packages/llm/llm/README.md',
   LlmAccountUsage: 'packages/llm/llm/README.md',
   CompactionUserSettings: 'packages/compaction/compaction-basic/README.md',
+  SessionPersistenceDeleteOptions: 'packages/session/session-persistence/README.md',
   AnyConnectorAccountView: 'generic connector account view is owned by packages/client/ui-connector-account/README.md',
   ConnectorAccountRegistration: 'Plugins page account registration is owned by packages/client/ui-connector-account/README.md',
   ConnectorAccountsView: 'registered account stream item is owned by packages/client/ui-connector-account/README.md',
