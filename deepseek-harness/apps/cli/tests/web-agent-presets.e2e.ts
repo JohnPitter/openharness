@@ -998,12 +998,12 @@ describe('the standard preset documentation skill', () => {
             // OpenHarness: drop only the packaged dsh-doc dir; the J-Space dir stays in both.
             plugins: standard.plugins.map(row => row.id === 'skill-filesystem'
               ? {
-                  ...row,
-                  config: {
-                    customSkillDirs: ((row.config as { customSkillDirs?: unknown[] } | undefined)?.customSkillDirs ?? [])
-                      .filter(dir => !JSON.stringify(dir).includes('agent-preset')),
-                  },
-                }
+                ...row,
+                config: {
+                  customSkillDirs: ((row.config as { customSkillDirs?: unknown[] } | undefined)?.customSkillDirs ?? [])
+                    .filter(dir => !JSON.stringify(dir).includes('agent-preset')),
+                },
+              }
               : row),
           },
         }] },

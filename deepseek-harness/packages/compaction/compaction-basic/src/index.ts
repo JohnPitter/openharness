@@ -185,7 +185,10 @@ export class BasicCompactionEngine extends CompactionEngine {
   /** Share the milestone-title projection so checkpoints keep the milestone index. */
   protected async [Service.init](): Promise<void> {
     const projections = this.ctx.get('sessionProjections')
-    if (projections !== undefined) this.milestoneTitles = await projections.register<typeof MILESTONE_TITLES_PROJECTION_KEY, readonly string[]>(milestoneTitlesProjection)
+    if (projections === undefined) return
+    this.milestoneTitles = await projections.register<typeof MILESTONE_TITLES_PROJECTION_KEY, readonly string[]>(
+      milestoneTitlesProjection,
+    )
   }
 
   /** Current volatile settings overlay. */
