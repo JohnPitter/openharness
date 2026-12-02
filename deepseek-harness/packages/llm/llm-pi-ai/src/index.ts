@@ -429,32 +429,30 @@ export function apply(ctx: Context, config: Config): void {
   })
 
   // The loopback Settings → Models sign-in surface. Mounted only beside the
-  // browser connection, whose Host/Origin fence and peer authentication every
-  // request must pass: these routes start logins and clear stored tokens.
+  // browser connection: the web server's `required` route policy runs its
+  // Host/Origin fence and peer authentication (`webserver/authorize`) before
+  // the handler, and only the owner may continue — these routes start logins
+  // and clear stored tokens.
   ctx.inject(['webServer', 'connection'], (httpCtx) => {
     const webServer = httpCtx.get('webServer') as {
       register: (route: {
         kind: 'prefix'
         path: string
-        handler: (req: IncomingMessage, res: ServerResponse) => void
+        auth: 'required'
+        handler: (req: IncomingMessage, res: ServerResponse, peer?: { readonly principal: { readonly kind: string } }) => void
       }) => () => void
-    }
-    const connection = httpCtx.get('connection') as {
-      requestRejection(request: { readonly headers: IncomingMessage['headers'] }): 401 | 403 | undefined
-    }
-    const rejected = (req: IncomingMessage, res: ServerResponse): boolean => {
-      const rejection = connection.requestRejection(req)
-      if (rejection === undefined) return false
-      res.statusCode = rejection
-      res.end()
-      return true
     }
     httpCtx.effect(
       () => webServer.register({
         kind: 'prefix',
         path: OAUTH_HTTP_PREFIX,
-        handler: (req, res) => {
-          if (rejected(req, res)) return
+        auth: 'required',
+        handler: (req, res, peer) => {
+          if (peer?.principal.kind !== 'owner') {
+            res.statusCode = 403
+            res.end()
+            return
+          }
           void handleOauthHttp(adapter, req, res, () => {
             // Picker membership follows credentials/OAuth; this is the same
             // invalidation the client already reloads the directory from.

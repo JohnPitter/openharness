@@ -61,7 +61,31 @@ O que o `0.2.3-alpha.3` mudou e o fork teve de acompanhar:
   recomendações (`action-cards`, `plugin-recommendations`,
   `creation-recommendations`), `ui-session-panel`.
 - Removido no upstream: `ui-settings-plugin-inventory` (Plugins → contagem por
-  grupo e "Ver no preset" do fork saíram junto).
+  grupo e "Ver no preset" do fork saíram junto). Também saíram o parâmetro
+  `cwd` do `subagent` e o `className` do `conversation.hero.brand.mark`; o
+  corpo do checkpoint de compactação abre no Sidebar (o corpo do marco usa
+  `.milestoneBody` em `ui-chat/MessageItem.module.css`).
+- Pontos de toque novos do fork: op `cut` no codec do
+  `session-persistence-sqlite` (o `session/revision`); o SQLite mantém a recusa
+  de `delete` (o produto compõe JSONL; o contrato pula com `deletes: false`);
+  `ui-model-selection/tsconfig.client.json` só inclui `src/client` +
+  `jspace-settings.ts` (o `src/index.ts` host vazava tipos de `SessionStore`);
+  `llm-kimi` valida a chave localmente (`normalizeApiKey` veio para
+  `dsh-credentials`; `assertUsableApiKey` saiu do `dsh-llm`); a compactação
+  dimensiona o trecho do summarizer pela janela da rota que respondeu quando
+  ela difere da rota registrada (`summarySpanBudget` em `compaction-basic`).
+- Testes do upstream que dependem do que o fork desliga (conta DeepSeek em
+  Settings, `danger-full-access` com aprovação `never`) foram ajustados ao
+  comportamento do fork; o `danger-full-access` daqui aprova sozinho (`always`).
+- Sessões: o formato continua v4 e o a3 não reescreve nada só por listar/ler
+  (testado numa cópia do dsh-home: hashes iguais). Voltar para um exe 0.2.2
+  funciona (lista, settings, OAuth e sessões novas do a3 abrem), **exceto**
+  sessões em que o a3 gravou um dos três tipos que o 0.2.2 não conhece
+  (`workspace-root/change` — mover o diretório/worktree; `action-cards/decision`;
+  `team/mode`): o leitor JSONL do 0.2.2 recusa essas sessões.
+- Sessões antigas em formato v0 com `milestone/write` não abrem (a migração
+  v0 recusa tipo histórico desconhecido) — já acontece no 0.2.2 instalado; o a3
+  não muda isso.
 
 ## Arquitetura
 
@@ -257,7 +281,10 @@ em `tsdown.config.ts` + stub `scripts/tsdown-root-stub.js` contorna isso.
 `build:lib:host` agora é `tsx scripts/compile-referenced-projects.ts host-libraries`
 (gera os artefatos Typert de `ctx.remote.*` antes do tsc; sem eles o typecheck
 client acusa `ClientRemote` sem propriedades). As rotas OAuth (`/dsh-llm-*/oauth`)
-passam pela cerca `connection.requestRejection` (Host/Origin + cookie do dsh web). Rodar `pnpm run build` completo só
+registram com `auth: 'required'`: o `webServer` roda a cerca Host/Origin + cookie
+do dsh web (`webserver/authorize` do `client-connection`) antes do handler, e o
+handler só aceita peer `owner` (o a3 removeu `connection.requestRejection`; a
+chamada antiga virava HTTP 400 e o card perdia o Sign in). Rodar `pnpm run build` completo só
 quando libs host mudarem. O staging `dsh-runtime/` é uma cópia independente:
 depois de rebuildar, sincronize cada `lib/` do workspace para
 `dsh-runtime/node_modules/@deepseek-ai/<pkg>/lib` e recopie `apps/web/dist`

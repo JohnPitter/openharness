@@ -6,7 +6,7 @@
   <img src="frontend/dist/logo.png" width="112" alt="OpenHarness" />
 </p>
 
-OpenHarness é o [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) em app Windows: sidecar Node local, UI oficial, sessões e chaves no seu disco. Sem nuvem no meio. O loop fala direto com o provedor (Cursor no transporte nativo Connect, não Cloud Agent).
+OpenHarness é o [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) em app Windows: sidecar Node local, UI oficial, sessões e chaves no seu disco. Sem nuvem no meio. O loop fala direto com o provedor (Cursor no transporte nativo Connect, não Cloud Agent). Base upstream: `dsh-v0.2.3-alpha.3`.
 
 [Download](https://github.com/JohnPitter/openharness/releases/latest) · [Releases](https://github.com/JohnPitter/openharness/releases) · [Notas para agentes](AGENTS.md)
 
