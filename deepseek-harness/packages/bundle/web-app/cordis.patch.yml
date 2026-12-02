@@ -177,9 +177,13 @@
       inject: [credentials]
 
     # MCP connector accounts on the Plugins page; connectors register their
-    # OAuth server with `ctx.mcpAccounts`.
+    # OAuth server with `ctx.mcpAccounts`. OpenHarness: off — its copy names
+    # the upstream product ("DSH") and its registrants are the upstream
+    # connector plugins (Feishu, WeCom, Notion, Linear...). Remove `disabled`
+    # to turn it on.
     - id: mcp-account
       name: '@deepseek-ai/dsh-mcp-account'
+      disabled: true
 
     # Workspace commands and reconnect-safe projection over Typert Remote.
     - id: workspace-controller
@@ -451,18 +455,29 @@
     # Personalized recommendations: one optional card below an answer that
     # offers a new personalized page or an official plugin. The two kinds
     # register into action-cards; its `enabled` field is the Settings switch.
+    # OpenHarness: all six rows are off. They advertise the upstream
+    # `@deepseek-ai` connectors to the model, install from npm on a click,
+    # show upstream branding, and a click writes `action-cards/decision`,
+    # which a 0.2.2 exe cannot read back. Remove `disabled` from the six rows
+    # to turn them on (AGENTS.md).
     - id: action-cards
       name: '@deepseek-ai/dsh-action-cards'
+      disabled: true
     - id: client-ui-action-cards
       name: '@deepseek-ai/dsh-client-ui-action-cards'
+      disabled: true
     - id: creation-recommendations
       name: '@deepseek-ai/dsh-creation-recommendations'
+      disabled: true
     - id: client-ui-creation-recommendations
       name: '@deepseek-ai/dsh-client-ui-creation-recommendations'
+      disabled: true
     - id: plugin-recommendations
       name: '@deepseek-ai/dsh-plugin-recommendations'
+      disabled: true
     - id: client-ui-plugin-recommendations
       name: '@deepseek-ai/dsh-client-ui-plugin-recommendations'
+      disabled: true
 
 
     - id: ui-workspace
