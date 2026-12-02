@@ -718,6 +718,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'compactionUserSettings',
+    summary: 'Host-wide automatic-compaction preference.',
+    description: 'Host-wide automatic-compaction preference. Presets mount this engine per Agent, so the General settings rows edit a host entry instead; that entry provides this service and each engine reads it at event time for every field its own Config leaves unset.',
+    methods: [
+      {
+        signature: 'read(): CompactionUserSettings',
+        description: 'Read the General settings automatic-compaction preference.',
+        parameters: [],
+        returns: 'the current host-wide preference; absent fields defer to the engine.',
+      },
+    ],
+  },
+  {
     key: 'computerUse',
     summary: 'Owns one optional provider registration in the shared computer-use service.',
     description: 'Owns one optional provider registration in the shared computer-use service.',

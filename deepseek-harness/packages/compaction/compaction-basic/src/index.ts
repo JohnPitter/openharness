@@ -17,7 +17,7 @@ import type { CommandId } from '@deepseek-ai/dsh-commands/brand'
 // Type-only: makes the optional sibling service available to `ctx.get()`.
 import type {} from '@deepseek-ai/dsh-compaction-tool-result-pruner'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
-import { milestoneTitlesProjection } from '@deepseek-ai/dsh-tool-milestone'
+import { MILESTONE_TITLES_PROJECTION_KEY, milestoneTitlesProjection } from '@deepseek-ai/dsh-tool-milestone'
 import {
   resolveCompactSpec,
   resolveConfig,
@@ -185,7 +185,7 @@ export class BasicCompactionEngine extends CompactionEngine {
   /** Share the milestone-title projection so checkpoints keep the milestone index. */
   protected async [Service.init](): Promise<void> {
     const projections = this.ctx.get('sessionProjections')
-    if (projections !== undefined) this.milestoneTitles = await projections.register(milestoneTitlesProjection)
+    if (projections !== undefined) this.milestoneTitles = await projections.register<typeof MILESTONE_TITLES_PROJECTION_KEY, readonly string[]>(milestoneTitlesProjection)
   }
 
   /** Current volatile settings overlay. */

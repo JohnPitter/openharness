@@ -621,7 +621,7 @@ export class SessionCommandController {
     if (rootHeader === undefined) {
       throw new RemoteError('session/not-found', `session "${root}" not found`, { sessionId: root })
     }
-    if (hasApiSessionSubagentOwner(this.ctx, { header: rootHeader }, this.ctx.agents.get(root))) {
+    if (hasApiSessionSubagentOwner({ header: rootHeader })) {
       throw apiSessionSubagentOwnershipError(root)
     }
     const childrenOf = new Map<SessionId, SessionId[]>()

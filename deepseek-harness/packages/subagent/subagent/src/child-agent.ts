@@ -337,6 +337,10 @@ export const WORKFLOW_ORCHESTRATOR_WORK_TOOLS = [
   'job_output',
   'job_list',
   'job_kill',
+  'wait_agent',
+  'office_convert',
+  'office_recalculate',
+  'office_render',
   'milestone_write',
   'skill',
   'ralph',
@@ -344,7 +348,7 @@ export const WORKFLOW_ORCHESTRATOR_WORK_TOOLS = [
 ] as const
 
 /**
- * Hide information-gathering, mutation, skill, Ralph, and fork tools from a
+ * Hide information-gathering, mutation, waiting, Office, skill, Ralph, and fork tools from a
  * root workflow agent.
  * Children join the same standing mount as siblings rather than nesting under
  * this agent's scope, so they keep the full catalog. No-ops when the agent is

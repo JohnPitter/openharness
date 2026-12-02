@@ -21,6 +21,8 @@ export const LLM_FAILURE_CODES = {
   ACCOUNT_TOKEN_INVALID: {},
   AUTH: {},
   CLIENT_UPGRADE_REQUIRED: {},
+  /** OpenHarness: compaction-basic's overall summarization deadline elapsed. */
+  COMPACTION_TIMEOUT: {},
   CONTENT_REFUSED: {},
   CONTEXT_WINDOW_EXCEEDED: {},
   DISCOVERY_FAILED: {},
@@ -45,6 +47,8 @@ export const LLM_FAILURE_CODES = {
   INVALID_REPLAY_STATE: {},
   INVALID_REQUEST: {},
   INVALID_RESPONSE: {},
+  /** OpenHarness: a coding-plan usage endpoint returned an unreadable payload. */
+  INVALID_USAGE: {},
   MALFORMED_RESPONSE: { retryChoice: true },
   MISSING_CREDENTIAL: {},
   MODEL_SWITCH_COMPACTION_FAILED: {},
@@ -53,6 +57,10 @@ export const LLM_FAILURE_CODES = {
   NO_CREDENTIAL_STORE: {},
   NO_DISCOVERY: {},
   PI_AI_ERROR: {},
+  /** OpenHarness (llm-cursor): the Cursor Connect/protobuf stream broke its framing. */
+  PROTOCOL: {},
+  /** OpenHarness (llm-cursor): Cursor reported a provider-side error. */
+  PROVIDER_ERROR: {},
   QUOTA: { retryChoice: true },
   RATE_LIMIT: { retryChoice: true },
   REGISTRATION_DISPOSED: {},
@@ -65,6 +73,8 @@ export const LLM_FAILURE_CODES = {
   UNKNOWN: {},
   UNKNOWN_MODEL: {},
   UNSTORABLE_PROVIDER_ID: {},
+  /** OpenHarness (llm-cursor): the Cursor transport mode cannot serve the request. */
+  UNSUPPORTED: {},
   UNSUPPORTED_CONTENT: {},
   UNSUPPORTED_OPTION: {},
   UNSUPPORTED_REASONING_EFFORT: {},

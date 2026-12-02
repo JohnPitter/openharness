@@ -672,9 +672,9 @@ describe('ask_user_question tool', () => {
       },
     })
     const root = stubAgent('root', 0)
-    const child = stubAgent('child', 1)
-    ctx.agents.enter(root, undefined)
-    ctx.agents.enter(child, root)
+    const child = stubAgent('child', 1, 'subagent')
+    ctx.agents.enter(root)
+    ctx.agents.enter(child)
 
     const result = await executeToolFixture(ctx, {
       signal: testToolSignal,

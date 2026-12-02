@@ -209,6 +209,22 @@ Types: [CommandId](commands.zh.md) · [SessionSeq](session.zh.md)
 
 Source: [`packages/compaction/compaction/src/index.ts`](../../packages/compaction/compaction/src/index.ts)
 
+<a id="ctxcompactionusersettings--compactionusersettingssource"></a>
+
+### `ctx.compactionUserSettings` — `CompactionUserSettingsSource`
+
+Host-wide automatic-compaction preference. Presets mount this engine per Agent, so the General settings rows edit a host entry instead; that entry provides this service and each engine reads it at event time for every field its own Config leaves unset.
+
+```ts cordis-catalog
+/**
+ * Read the General settings automatic-compaction preference.
+ * @returns the current host-wide preference; absent fields defer to the engine.
+ */
+read(): CompactionUserSettings
+```
+
+Source: [`packages/compaction/compaction-basic/src/user-settings.ts`](../../packages/compaction/compaction-basic/src/user-settings.ts)
+
 <a id="ctxtoolresultpruner--toolresultpruner"></a>
 
 ### `ctx.toolResultPruner` — `ToolResultPruner`

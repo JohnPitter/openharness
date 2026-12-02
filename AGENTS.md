@@ -5,13 +5,35 @@ App desktop (Wails v2) que empacota o **DeepSeek Harness** original (TypeScript,
 (node.exe embutido + árvore de runtime buildada) e a UI web oficial
 (`apps/web`) é exibida num iframe dentro do shell.
 
-**Base upstream:** `dsh-v0.2.2-rc.1` (github.com/deepseek-ai/deepseek-harness).
+**Base upstream:** `dsh-v0.2.2-rc.5` (github.com/deepseek-ai/deepseek-harness).
 O fork foi rebaseado do `dsh-v0.1.1-rc.2` por merge 3-way: os recursos do
 OpenHarness vivem por cima da arquitetura 0.2 (ApiProxy → `packages/api/*`
 controllers, `client/runtime` → `client/connection`/`store`/`ui-session`,
 `ui-conversation` dividido com `ui-chat`, `agent-presets` →
-`agent-preset` + `agent-preset-registry`, sem `invariant.ts`). Para o próximo
-upgrade, repita o merge 3-way com base = tag upstream atual do fork.
+`agent-preset` + `agent-preset-registry`, sem `invariant.ts`). Depois subiu de
+`rc.1` para `rc.5` do mesmo jeito (commit sintético com o `deepseek-harness/`
+puro de cada tag; `pnpm-lock.yaml` e `snapshots/web/**/*.jsonl` vêm do
+upstream e o lock é regenerado pelo install). Para o próximo upgrade, repita o
+merge 3-way com base = tag upstream atual do fork.
+
+O que o `rc.5` mudou e o fork teve de acompanhar:
+
+- Códigos de `LlmError` viraram um conjunto fechado (`LLM_FAILURE_CODES` em
+  `packages/llm/llm/src/error.ts`); os códigos próprios do fork
+  (`COMPACTION_TIMEOUT`, `INVALID_USAGE`, `PROTOCOL`, `PROVIDER_ERROR`,
+  `UNSUPPORTED`) estão registrados lá.
+- O `AgentRegistry` não tem mais dono/`roots()`: a linhagem de subagente vive
+  no `dsh-subagent`. Pergunta delegada (auto-resposta) e a cerca de
+  apagar/encaminhar sessão usam `origin: 'subagent'`.
+- `dsh-web` sem provedor fixo escolhe busca DeepSeek por rota do modelo; o
+  fork mantém `searchProvider: duckduckgo` fixo na composição.
+- Novos no upstream e desligados aqui: `ui-account-notifications` (cartões da
+  conta DeepSeek) e o quadro da baleia na home (`conversation.hero.frame`,
+  não registrado pelo `ui-brand-official`). O Standard carrega também a skill
+  `dsh-doc` do upstream (`dsh-agent-preset/skills`) ao lado do J-Space.
+- Presets: `tool-office` (Standard, Code, Workflow) e `interrupt: false` no
+  `tool-subagent-control`; o planejador Workflow também não vê `wait_agent`
+  nem `office_*`.
 
 ## Arquitetura
 

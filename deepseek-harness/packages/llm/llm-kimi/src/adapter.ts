@@ -10,6 +10,7 @@
 
 import { attributionHeaders, CONTEXT_WINDOW_EXCEEDED_CODE, INVALID_CREDENTIAL_CODE, isContextWindowExceededError, isMissingCredential, isQuotaExceededError, LlmAdapter, LlmError, ProviderRequestId, QUOTA_EXCEEDED_CODE, ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type {
+  BuiltinLlmFailureCode,
   GenerateOptions,
   LlmAccountUsage,
   LlmModelInfo,
@@ -242,7 +243,7 @@ function requestId(headers: Headers): ReturnType<typeof ProviderRequestId> | und
  * @param error - parsed provider error body, when available.
  * @returns the normalized harness error code.
  */
-export function httpErrorCode(status: number, error?: WireError['error']): string {
+export function httpErrorCode(status: number, error?: WireError['error']): BuiltinLlmFailureCode {
   if (status === 401 || status === 403) return 'AUTH'
   const detail = [error?.code, error?.type, error?.message].filter(Boolean).join(' ')
   if (isQuotaExceededError(detail)) return QUOTA_EXCEEDED_CODE

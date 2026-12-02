@@ -7,6 +7,7 @@
 
 import { gunzipSync } from 'node:zlib'
 import { LlmError } from '@deepseek-ai/dsh-llm'
+import type { BuiltinLlmFailureCode } from '@deepseek-ai/dsh-llm'
 
 /** Protobuf payload of a Connect unary body, or `bytes` when it is not framed.
  * When `parseFrames` consumes the whole buffer, gzip data (`flags = 1`) is inflated and a
@@ -116,7 +117,7 @@ function isClientVersionRejected(message: string): boolean {
 }
 
 /** Maps the Connect protocol's standard error codes to this adapter's stable {@link LlmError} codes. */
-function mapConnectErrorCode(code: unknown, message: string): string {
+function mapConnectErrorCode(code: unknown, message: string): BuiltinLlmFailureCode {
   if (code === 'unauthenticated' || code === 'permission_denied') return 'AUTH'
   if (code === 'resource_exhausted') return isClientVersionRejected(message) ? 'PROVIDER_ERROR' : 'RATE_LIMIT'
   return 'PROVIDER_ERROR'
