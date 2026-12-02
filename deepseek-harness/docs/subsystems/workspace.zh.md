@@ -172,6 +172,11 @@ interface SessionActivity {
 
 `SessionActivityItem` 携带各族自己的 `id`（会话、任务或提醒 id）和可选的展示 `label`。`archiveSession(sessionId)` 在存在性检查之后只询问 waterfall 一次，对非空答案以 `WorkspaceActiveSessionError`（`sessionId`、`activity`）拒绝且不写入；控制器把它映射为 `workspace/session-active` 错误，其 details 携带同样的两个字段。`archiveSession(sessionId, { stopActivity: true })`——`ArchiveSessionOptions` 的这个字段由传输请求以 `stopActivity` 暴露——跳过检查、先写入归档、再派发 `workspace/session-stop`；提供方抛错只记日志，归档保留，被停止的工作从不等待收敛。已归档的 id 既不询问也不停止。随附的提供方、它们停止什么，以及让已归档会话不跑模型步的 `agent/pre-step` 门禁，记录在[注册表包](../../packages/workspace/workspace/README.zh.md#api-behavior)；决策记录见 [archive-stops-running-work Agent Note](../../.agents/notes/implemented/feature/2026-09-21-archive-stops-running-session-work.zh.md)。
 
+<a id="workspace-archive"></a>
+## 工作区归档
+
+`archiveWorkspace(workspaceId, options?)` 按同一准入规则归档工作区及其成员会话：每个尚未归档的成员都会经 `workspace/session-activity` 询问一次，任何非空回答都会以 `WorkspaceActiveWorkspaceError`（`workspaceId`，以及由 `{ sessionId, activity }` 组成的 `sessions`）拒绝且不写入；控制器将其映射为 `workspace/workspace-active`。随后一次持久化写入把这些成员加入 `archivedSessionIds`、移除它们的置顶，并向全局状态的 `archivedWorkspaces` 追加 `{ workspaceId, sessionIds }`，其中 `sessionIds` 只列出本次归档移入的成员。`unarchiveWorkspace(workspaceId)` 只恢复其中仍处于归档状态的会话，因此单独归档的会话保持归档。工作区保留其顺序位置和记录；follow 流在基线中携带 `archivedWorkspaceIds`，并有 `archivedWorkspaces` 增量，客户端把已归档工作区列在单独的折叠分组中。向已归档工作区挂接新会话、通过 `create` 再次采用其路径，或取消归档其中某个成员，都会取消归档该工作区。该字段默认为空，因此在它出现之前写入的状态原样加载；不认识该字段的读取方会在下一次全局写入时丢弃它，工作区随之变为活动状态，其会话仍各自保持归档。
+
 ## 消费方
 
 [`dsh-workspace-controller`](../../packages/api/workspace-controller) 经 `ctx.workspaceRegistry` 向 GUI 客户端提供工作区 CRUD，[`dsh-session-controller`](../../packages/api/session-controller) 执行上文「先建会话再 attach」的流程。[dsh-agent-instructions](../../packages/context/agent-instructions) 尽管名字如此，却**不是**消费方：它在 agent 自己的 cwd 下发现 AGENTS.md 风格的指令文件，从不触碰 `ctx.workspaceRegistry`——两者共用的这个词指的是用户的工作目录，而非本注册表的实体。
@@ -417,6 +422,21 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 @Remote('unarchiveSession') unarchiveSession(request: WorkspaceUnarchiveSessionRequest): Promise<WorkspaceArchiveValue>
 
 /**
+ * Archive one Workspace with its member Sessions. Without `stopActivity` a
+ * member with running work refuses the archive as `workspace/workspace-active`.
+ * @param request - Workspace identity to archive and whether to stop member work.
+ * @returns the complete resulting archived Workspace and Session sets.
+ */
+@Remote('archiveWorkspace') archiveWorkspace(request: WorkspaceArchiveWorkspaceRequest): Promise<WorkspaceArchiveWorkspaceValue>
+
+/**
+ * Restore one archived Workspace and the Sessions its archive moved.
+ * @param request - Workspace identity to unarchive.
+ * @returns the complete resulting archived Workspace and Session sets.
+ */
+@Remote('unarchiveWorkspace') unarchiveWorkspace(request: WorkspaceUnarchiveWorkspaceRequest): Promise<WorkspaceArchiveWorkspaceValue>
+
+/**
  * Surface one known unarchived Session ahead of unpinned Sessions.
  * @param request - Session identity to pin.
  * @returns the complete resulting pin set, most recently pinned first.
@@ -629,11 +649,43 @@ archiveSession(sessionId: SessionId, options: ArchiveSessionOptions = {}): Promi
  * returns to its recorded position. Unarchiving runs no session-existence
  * check because removing an id cannot introduce an unknown one, so an
  * entry whose session is gone still resolves. An id that is not archived
- * resolves without writing.
+ * resolves without writing. A Session that belongs to an archived Workspace
+ * brings that Workspace back too (an archived Workspace holds no live
+ * Session); the Workspace's other Sessions stay archived on their own.
  * @param sessionId - The session to unarchive.
  * @returns resolution after durability.
  */
 unarchiveSession(sessionId: SessionId): Promise<void>
+
+/**
+ * Archive one Workspace durably: every member Session not already archived
+ * joins the archive set (dropping its pin), and the Workspace is marked
+ * archived with the list of Sessions this call archived. Without
+ * `stopActivity` each such Session must be inactive: the
+ * `workspace/session-activity` waterfall is asked once per Session, and any
+ * reported activity rejects with {@link WorkspaceActiveWorkspaceError}
+ * before anything is written. With `stopActivity` the archive is written
+ * first and the `workspace/session-stop` providers are then asked to stop
+ * each Session's work, as {@link archiveSession} does. An already archived
+ * Workspace resolves without writing.
+ * @param workspaceId - The Workspace to archive.
+ * @param options - Whether running work is stopped instead of refusing.
+ * @returns resolution after durability, any stop requests, and follow-up admission.
+ */
+archiveWorkspace(workspaceId: WorkspaceId, options: ArchiveSessionOptions = {}): Promise<void>
+
+/**
+ * Unarchive one Workspace durably: drop its archived mark and restore the
+ * Sessions its archive added that are still archived. Sessions that were
+ * archived before the Workspace archive (or archived again on their own
+ * since) are not listed in the mark and stay archived. Every restored
+ * Session's `workspace/session-unarchiving` listeners run before the write;
+ * a rejection keeps everything archived. A Workspace that is not archived
+ * resolves without writing.
+ * @param workspaceId - The Workspace to unarchive.
+ * @returns resolution after durability.
+ */
+unarchiveWorkspace(workspaceId: WorkspaceId): Promise<void>
 
 /**
  * Pin one session durably, prepending it to the registry-global pin set.

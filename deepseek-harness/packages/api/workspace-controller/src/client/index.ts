@@ -117,6 +117,9 @@ function acceptIncrement(accept: WorkspaceFollowSink, frame: WorkspaceFollowIncr
     case 'pinned':
       accept.replacePinned(frame.pinnedSessionIds)
       return
+    case 'archivedWorkspaces':
+      accept.replaceArchivedWorkspaces(frame.archivedWorkspaceIds)
+      return
     /* v8 ignore next -- the generated Remote codec validates this closed union */
     default:
       return assertNever(frame)

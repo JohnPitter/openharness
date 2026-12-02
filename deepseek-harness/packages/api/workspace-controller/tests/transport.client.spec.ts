@@ -61,6 +61,7 @@ function accepts(overrides: Partial<WorkspaceFollowSink> = {}): WorkspaceFollowS
     replaceOrder: ignore,
     replaceArchived: ignore,
     replacePinned: ignore,
+    replaceArchivedWorkspaces: ignore,
     ...overrides,
   }
 }

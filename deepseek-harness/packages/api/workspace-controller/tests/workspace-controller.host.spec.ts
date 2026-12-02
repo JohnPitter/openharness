@@ -330,6 +330,50 @@ describe('WorkspaceController commands', () => {
     await expect(controller.unpinSession({ sessionId: session.id }))
       .resolves.toEqual({ pinnedSessionIds: [] })
   })
+
+  it('archives a Workspace with its Sessions, refuses running work, and unarchives only what it moved', async () => {
+    const { controller, ctx, root } = await harness()
+    const created = await controller.create({ path: stageDir(root, 'archive-me') })
+    const workspaceId = created.workspace.workspaceId
+    const workspace = ctx.workspaceRegistry.get(workspaceId)
+    if (workspace === undefined) throw new Error('fixture Workspace disappeared')
+    const solo = ctx.sessions.create(brandString<SessionId>('solo'), { meta: { cwd: created.workspace.path } })
+    const busy = ctx.sessions.create(brandString<SessionId>('busy'), { meta: { cwd: created.workspace.path } })
+    await workspace.attachSession(solo.id)
+    await workspace.attachSession(busy.id)
+    await controller.archiveSession({ sessionId: solo.id })
+
+    const activity = [{ kind: 'probe' as const }]
+    const stopReporting = ctx.on('workspace/session-activity', async ({ sessionId }, next) =>
+      sessionId === busy.id ? [...activity, ...(await next())] : next())
+    await expect(controller.archiveWorkspace({ workspaceId })).rejects.toMatchObject({
+      code: 'workspace/workspace-active',
+      details: { workspaceId, sessions: [{ sessionId: busy.id, activity }] },
+    })
+    expect([...ctx.workspaceRegistry.archivedWorkspaceIds]).toEqual([])
+    await expect(controller.archiveWorkspace({ workspaceId, stopActivity: true })).resolves.toEqual({
+      archivedWorkspaceIds: [workspaceId],
+      archivedSessionIds: [solo.id, busy.id],
+    })
+    stopReporting()
+    await expect(controller.archiveWorkspace({ workspaceId: 'missing' as WorkspaceId }))
+      .rejects.toMatchObject({ code: 'workspace/not-found' })
+
+    await expect(controller.unarchiveWorkspace({ workspaceId })).resolves.toEqual({
+      archivedWorkspaceIds: [],
+      archivedSessionIds: [solo.id],
+    })
+    await expect(controller.unarchiveWorkspace({ workspaceId: 'missing' as WorkspaceId }))
+      .rejects.toMatchObject({ code: 'workspace/not-found' })
+
+    // Reopening the archived Workspace's folder brings it back.
+    await controller.archiveWorkspace({ workspaceId })
+    await expect(controller.create({ path: created.workspace.path })).resolves.toMatchObject({
+      created: false, workspace: { workspaceId },
+    })
+    expect([...ctx.workspaceRegistry.archivedWorkspaceIds]).toEqual([])
+    expect([...ctx.workspaceRegistry.archivedSessionIds]).toEqual([solo.id])
+  })
 })
 
 describe('WorkspaceController follow', () => {
@@ -357,6 +401,25 @@ describe('WorkspaceController follow', () => {
     }).toThrow('references missing Workspace "missing"')
   })
 
+  it('carries archived Workspaces in the baseline and follows their changes', async () => {
+    const { controller, root } = await harness()
+    const created = await controller.create({ path: stageDir(root, 'followed') })
+    const workspaceId = created.workspace.workspaceId
+    await controller.archiveWorkspace({ workspaceId })
+    const abort = new AbortController()
+    const iterator = controller.follow(abort.signal)[Symbol.asyncIterator]()
+    try {
+      await expect(nextFrame(iterator)).resolves.toMatchObject({
+        type: 'baseline', value: { archivedWorkspaceIds: [workspaceId] },
+      })
+      await controller.unarchiveWorkspace({ workspaceId })
+      await expect(nextFrame(iterator)).resolves.toEqual({ type: 'archivedWorkspaces', archivedWorkspaceIds: [] })
+    } finally {
+      abort.abort()
+      await iterator.return?.()
+    }
+  })
+
   it('starts a fresh feed with existing pins and follows their removal', async () => {
     const { controller, ctx, root } = await harness()
     const session = ctx.sessions.create(brandString<SessionId>('already-pinned'), { meta: { cwd: root } })
@@ -382,7 +445,7 @@ describe('WorkspaceController follow', () => {
     const iterator = controller.follow(abort.signal)[Symbol.asyncIterator]()
     await expect(nextFrame(iterator)).resolves.toEqual({
       type: 'baseline',
-      value: { items: [], archivedSessionIds: [], pinnedSessionIds: [] },
+      value: { items: [], archivedSessionIds: [], pinnedSessionIds: [], archivedWorkspaceIds: [] },
     })
 
     const first = await controller.create({ path: stageDir(root, 'first') })
@@ -478,6 +541,7 @@ describe('WorkspaceController follow', () => {
         items: [expect.objectContaining({ workspaceId: shownId, sessionIds: [shared.id] })],
         archivedSessionIds: [],
         pinnedSessionIds: [shared.id],
+        archivedWorkspaceIds: [],
       },
     })
 

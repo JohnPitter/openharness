@@ -172,6 +172,10 @@ interface SessionActivity {
 
 `SessionActivityItem` carries the family-specific `id` (a session, job, or schedule id) and an optional display `label`. `archiveSession(sessionId)` asks the waterfall once, after the existence check, and rejects a non-empty answer with `WorkspaceActiveSessionError` (`sessionId`, `activity`) without writing; the controller maps it to the `workspace/session-active` error, whose details carry the same two fields. `archiveSession(sessionId, { stopActivity: true })` — the `ArchiveSessionOptions` field the transport request exposes as `stopActivity` — skips the check, writes the archive, then dispatches `workspace/session-stop`; a rejecting provider is logged and the archive stays, and the stopped work is never awaited to settlement. An already archived id neither asks nor stops. The shipped providers, what they stop, and the `agent/pre-step` gate that keeps an archived Session from running a model step are documented with the [registry package](../../packages/workspace/workspace/README.md#api-behavior); the decision record is the [archive-stops-running-work Agent Note](../../.agents/notes/implemented/feature/2026-09-21-archive-stops-running-session-work.md).
 
+## Workspace archive
+
+`archiveWorkspace(workspaceId, options?)` archives a Workspace with its member Sessions under the same admission rule: each member not already archived is asked once through `workspace/session-activity`, and any answer rejects with `WorkspaceActiveWorkspaceError` (`workspaceId`, `sessions` of `{ sessionId, activity }`) without writing; the controller maps it to `workspace/workspace-active`. One durable write then adds those members to `archivedSessionIds`, drops their pins, and appends `{ workspaceId, sessionIds }` to the global state's `archivedWorkspaces`, where `sessionIds` lists only the members this archive moved. `unarchiveWorkspace(workspaceId)` restores exactly those that are still archived, so a Session archived on its own stays archived. The Workspace keeps its order slot and record; the follow stream carries `archivedWorkspaceIds` in the baseline and an `archivedWorkspaces` increment, and the client lists archived Workspaces in a separate folded section. Attaching a new Session to an archived Workspace, adopting its path again through `create`, or unarchiving one of its members unarchives the Workspace. The field defaults to empty, so state written before it exists loads unchanged, and a reader without the field drops it on its next global write, leaving the Workspace active with its Sessions individually archived.
+
 ## Consumers
 
 [`dsh-workspace-controller`](../../packages/api/workspace-controller) serves workspace CRUD to GUI clients over `ctx.workspaceRegistry`, and [`dsh-session-controller`](../../packages/api/session-controller) performs the create-session-then-attach flow above. [dsh-agent-instructions](../../packages/context/agent-instructions) is **not** a consumer despite the name: it discovers AGENTS.md-style instruction files under an agent's own cwd and never touches `ctx.workspaceRegistry` — the shared word refers to the user's working directory, not to this registry's entities.
@@ -417,6 +421,21 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 @Remote('unarchiveSession') unarchiveSession(request: WorkspaceUnarchiveSessionRequest): Promise<WorkspaceArchiveValue>
 
 /**
+ * Archive one Workspace with its member Sessions. Without `stopActivity` a
+ * member with running work refuses the archive as `workspace/workspace-active`.
+ * @param request - Workspace identity to archive and whether to stop member work.
+ * @returns the complete resulting archived Workspace and Session sets.
+ */
+@Remote('archiveWorkspace') archiveWorkspace(request: WorkspaceArchiveWorkspaceRequest): Promise<WorkspaceArchiveWorkspaceValue>
+
+/**
+ * Restore one archived Workspace and the Sessions its archive moved.
+ * @param request - Workspace identity to unarchive.
+ * @returns the complete resulting archived Workspace and Session sets.
+ */
+@Remote('unarchiveWorkspace') unarchiveWorkspace(request: WorkspaceUnarchiveWorkspaceRequest): Promise<WorkspaceArchiveWorkspaceValue>
+
+/**
  * Surface one known unarchived Session ahead of unpinned Sessions.
  * @param request - Session identity to pin.
  * @returns the complete resulting pin set, most recently pinned first.
@@ -629,11 +648,43 @@ archiveSession(sessionId: SessionId, options: ArchiveSessionOptions = {}): Promi
  * returns to its recorded position. Unarchiving runs no session-existence
  * check because removing an id cannot introduce an unknown one, so an
  * entry whose session is gone still resolves. An id that is not archived
- * resolves without writing.
+ * resolves without writing. A Session that belongs to an archived Workspace
+ * brings that Workspace back too (an archived Workspace holds no live
+ * Session); the Workspace's other Sessions stay archived on their own.
  * @param sessionId - The session to unarchive.
  * @returns resolution after durability.
  */
 unarchiveSession(sessionId: SessionId): Promise<void>
+
+/**
+ * Archive one Workspace durably: every member Session not already archived
+ * joins the archive set (dropping its pin), and the Workspace is marked
+ * archived with the list of Sessions this call archived. Without
+ * `stopActivity` each such Session must be inactive: the
+ * `workspace/session-activity` waterfall is asked once per Session, and any
+ * reported activity rejects with {@link WorkspaceActiveWorkspaceError}
+ * before anything is written. With `stopActivity` the archive is written
+ * first and the `workspace/session-stop` providers are then asked to stop
+ * each Session's work, as {@link archiveSession} does. An already archived
+ * Workspace resolves without writing.
+ * @param workspaceId - The Workspace to archive.
+ * @param options - Whether running work is stopped instead of refusing.
+ * @returns resolution after durability, any stop requests, and follow-up admission.
+ */
+archiveWorkspace(workspaceId: WorkspaceId, options: ArchiveSessionOptions = {}): Promise<void>
+
+/**
+ * Unarchive one Workspace durably: drop its archived mark and restore the
+ * Sessions its archive added that are still archived. Sessions that were
+ * archived before the Workspace archive (or archived again on their own
+ * since) are not listed in the mark and stay archived. Every restored
+ * Session's `workspace/session-unarchiving` listeners run before the write;
+ * a rejection keeps everything archived. A Workspace that is not archived
+ * resolves without writing.
+ * @param workspaceId - The Workspace to unarchive.
+ * @returns resolution after durability.
+ */
+unarchiveWorkspace(workspaceId: WorkspaceId): Promise<void>
 
 /**
  * Pin one session durably, prepending it to the registry-global pin set.

@@ -476,7 +476,7 @@ describe('RowActionToast', () => {
         subscribe: listener => view.subscribe(listener),
       }),
     }, {
-      undoArchive, showArchived, openForkSource,
+      undoArchive, showArchived, openForkSource, undoWorkspaceArchive: vi.fn(),
     })
     runtime.slots.register({
       name: 'shell.overlay', id: 'workspace.row-toast',

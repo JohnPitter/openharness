@@ -180,15 +180,59 @@ function UngroupedProjectRow(props: ProjectRowItemProps) {
   return <ProjectRow {...props} actions={{ reorder: false }} />
 }
 
-/** A real Workspace's header: every action asks that Workspace's resource. */
+/**
+ * A real Workspace's header: every action asks that Workspace's resource. An
+ * archived Workspace offers neither New Session nor reordering; its menu
+ * carries the way back.
+ */
 function WorkspaceProjectRow({ workspaceId, ...props }: ProjectRowItemProps & { workspaceId: WorkspaceId }) {
   const { useWorkspaceAccess } = props
-  const create = useWorkspaceAccess(workspaceId, 'session/create')
+  const archived = props.group.archived === true
+  const create = useWorkspaceAccess(workspaceId, 'session/create') && !archived
+  const reorder = useWorkspaceAccess(workspaceId, 'workspace/insertBefore') && !archived
   const actions: ProjectRowActions = {
     create: create ? () => { props.onCreate(workspaceId) } : undefined,
-    reorder: useWorkspaceAccess(workspaceId, 'workspace/insertBefore'),
+    reorder,
   }
   return <ProjectRow {...props} actions={actions} />
+}
+
+/**
+ * Header of the trailing Archived section that holds archived Workspaces.
+ * It folds like a Workspace row (collapsed until opened) and has no menu.
+ * @param props.count - archived Workspace count, shown after the label.
+ * @param props.expanded - whether the section lists its Workspaces.
+ * @param props.onToggle - fold or unfold the section.
+ * @param props.t - the browser root's locale seat.
+ * @returns the section header row.
+ */
+export function ArchivedWorkspacesRow({ count, expanded, onToggle, t }: {
+  count: number
+  expanded: boolean
+  onToggle: () => void
+  t: RowTranslate
+}) {
+  return (
+    <div
+      className={clsx(css.projectRow, css.archivedSection)}
+      data-row-key="archived-workspaces"
+      role="treeitem"
+      aria-expanded={expanded}
+      aria-label={t('group.archivedWorkspaces.aria', { n: count })}
+      onClick={onToggle}
+    >
+      <span className={clsx(css.slot, css.folder)}>
+        <IconArchiveOutlineRegular />
+      </span>
+      <span className={clsx(css.slot, css.chevron)}>
+        <IconTriangleRightFillRegular className={clsx(css.arrow, expanded && css.arrowOpen)} />
+      </span>
+      <span className={css.projectText}>
+        <span className={css.title}>{t('group.archivedWorkspaces')}</span>
+      </span>
+      <span className={css.archivedSectionCount}>{count}</span>
+    </div>
+  )
 }
 
 function ProjectRow({

@@ -224,6 +224,19 @@ class FakeWorkspaces implements IWorkspaces {
     return this.onUnarchive(sessionId)
   }
 
+  readonly workspaceArchiveCalls: Array<{ workspaceId: WorkspaceId; stopActivity?: boolean }> = []
+  readonly workspaceUnarchiveCalls: WorkspaceId[] = []
+
+  archiveWorkspace(workspaceId: WorkspaceId, options: { readonly stopActivity?: boolean } = {}): Promise<void> {
+    this.workspaceArchiveCalls.push({ workspaceId, ...options })
+    return Promise.resolve()
+  }
+
+  unarchiveWorkspace(workspaceId: WorkspaceId): Promise<void> {
+    this.workspaceUnarchiveCalls.push(workspaceId)
+    return Promise.resolve()
+  }
+
   pinSession(sessionId: SessionId): Promise<void> {
     this.pinCalls.push(sessionId)
     return this.onPin(sessionId)
@@ -1006,6 +1019,18 @@ describe('UiWorkspaceService', () => {
     await vi.waitFor(() => {
       expect(recentOnly.sessions.retain).toHaveBeenLastCalledWith(sid('created-recent-home'), { source: 'mainView', facets: { conversation: true } })
     })
+    // An archived Workspace is out of the recent-Workspace fallback.
+    const archivedRecent = bench({
+      sessions: sessionState([current, recent]),
+      workspaces: {
+        ...workspaceState([workspace('current-home', [current.id]), workspace('recent-home', [recent.id])]),
+        archivedWorkspaceIds: [wid('recent-home')],
+      },
+    })
+    archivedRecent.uiWorkspace.startSession()
+    await vi.waitFor(() => {
+      expect(archivedRecent.sessions.retain).toHaveBeenLastCalledWith(sid('created-current-home'), { source: 'mainView', facets: { conversation: true } })
+    })
     b.sessions.create.mockRejectedValueOnce(new Error('create failed'))
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     b.uiWorkspace.startSession(wid('recent-home'))
@@ -1740,6 +1765,19 @@ describe('UiWorkspaceService', () => {
 
     expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
     expect(b.selectPanel).toHaveBeenCalledTimes(2)
+  })
+
+  it('clears the selection when archiving the Workspace that holds it, and forwards unarchive', async () => {
+    const b = bench()
+    b.workspaces.list.set(workspaceState([workspace('alpha', [sid('current')])]))
+    b.uiWorkspace.openSession(sid('current'))
+
+    await b.uiWorkspace.archiveWorkspace(wid('alpha'), { stopActivity: true })
+    expect(b.workspaces.workspaceArchiveCalls).toEqual([{ workspaceId: 'alpha', stopActivity: true }])
+    expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
+
+    await b.uiWorkspace.unarchiveWorkspace(wid('alpha'))
+    expect(b.workspaces.workspaceUnarchiveCalls).toEqual(['alpha'])
   })
 
   it('forwards archive commands and preserves failures', async () => {

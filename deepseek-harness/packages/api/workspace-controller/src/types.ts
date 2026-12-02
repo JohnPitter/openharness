@@ -44,6 +44,18 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       readonly sessionId: SessionId
       readonly activity: readonly SessionActivity[]
     }
+    /**
+     * Member Sessions of the Workspace still have running work, so archiving
+     * the Workspace was refused without a write; `sessions` names each active
+     * Session and what runs in it.
+     */
+    'workspace/workspace-active': {
+      readonly workspaceId: WorkspaceId
+      readonly sessions: readonly {
+        readonly sessionId: SessionId
+        readonly activity: readonly SessionActivity[]
+      }[]
+    }
     /** The Session or its anchor is not in the Workspace's manual order. */
     'workspace/move-invalid': {
       readonly workspaceId: WorkspaceId
@@ -134,6 +146,27 @@ export interface WorkspaceArchiveValue {
   readonly archivedSessionIds: readonly SessionId[]
 }
 
+/** Workspace requested for archival together with its member Sessions. */
+export interface WorkspaceArchiveWorkspaceRequest {
+  readonly workspaceId: WorkspaceId
+  /**
+   * Stop each member Session's running work instead of refusing the archive
+   * as `workspace/workspace-active`, as `stopActivity` does for one Session.
+   */
+  readonly stopActivity?: boolean
+}
+
+/** Archived Workspace requested for restoration. */
+export interface WorkspaceUnarchiveWorkspaceRequest {
+  readonly workspaceId: WorkspaceId
+}
+
+/** Complete archived Workspace and Session sets after a Workspace archive mutation. */
+export interface WorkspaceArchiveWorkspaceValue {
+  readonly archivedWorkspaceIds: readonly WorkspaceId[]
+  readonly archivedSessionIds: readonly SessionId[]
+}
+
 /** Session requested for pinning ahead of unpinned Sessions on grouping surfaces. */
 export interface WorkspacePinSessionRequest {
   readonly sessionId: SessionId
@@ -155,6 +188,12 @@ export interface WorkspaceBaseline {
   readonly archivedSessionIds: readonly SessionId[]
   /** Registry-global pin set, most recently pinned first. */
   readonly pinnedSessionIds: readonly SessionId[]
+  /**
+   * Archived Workspaces in archive order. They stay in `items` (and keep
+   * their order slot); browsers show them apart from the active list.
+   * Optional so producers that predate Workspace archive stay valid.
+   */
+  readonly archivedWorkspaceIds?: readonly WorkspaceId[]
 }
 
 /**
@@ -169,6 +208,7 @@ export type WorkspaceFollowIncrement =
   | { readonly type: 'order'; readonly workspaceIds: readonly WorkspaceId[] }
   | { readonly type: 'archived'; readonly archivedSessionIds: readonly SessionId[] }
   | { readonly type: 'pinned'; readonly pinnedSessionIds: readonly SessionId[] }
+  | { readonly type: 'archivedWorkspaces'; readonly archivedWorkspaceIds: readonly WorkspaceId[] }
 
 /** Workspace state stream; every generation starts with exactly one baseline. */
 export type WorkspaceFollowFrame =

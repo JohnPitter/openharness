@@ -103,6 +103,18 @@ export interface UiWorkspace {
    */
   unarchiveSession(sessionId: SessionId): Promise<void>
   /**
+   * Archive a Workspace with its member Sessions and clear the selection when
+   * it is one of them.
+   * @param workspaceId - Workspace to archive.
+   * @param options - `stopActivity` asks the Host to stop member Sessions' running work instead of refusing.
+   */
+  archiveWorkspace(workspaceId: WorkspaceId, options?: { readonly stopActivity?: boolean }): Promise<void>
+  /**
+   * Unarchive a Workspace and the Sessions its archive moved.
+   * @param workspaceId - Workspace to unarchive.
+   */
+  unarchiveWorkspace(workspaceId: WorkspaceId): Promise<void>
+  /**
    * Permanently delete a Session and its origin-subagent descendants (ordinary
    * forks stay), clear the selection when it is among the deleted identities,
    * and refresh the Session list so removed rows drop at once.
@@ -391,7 +403,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       ? undefined
       : workspace.items.find(item => item.sessionIds.includes(current))?.workspaceId
     const recent = workspace.phase === 'ready' && sessions.phase === 'ready'
-      ? recentWorkspace(workspace.items, sessions.byId)
+      ? recentWorkspace(activeWorkspaces(workspace), sessions.byId)
       : undefined
     const target = workspaceId ?? currentWorkspaceId ?? recent
     if (target === undefined) {
@@ -431,6 +443,17 @@ class UiWorkspaceService extends Service implements UiWorkspace {
 
   async unarchiveSession(sessionId: SessionId): Promise<void> {
     await this.workspaces.unarchiveSession(sessionId)
+  }
+
+  async archiveWorkspace(workspaceId: WorkspaceId, options: { readonly stopActivity?: boolean } = {}): Promise<void> {
+    const members = this.workspaces.list.getSnapshot().items.find(item => item.workspaceId === workspaceId)?.sessionIds ?? []
+    await this.workspaces.archiveWorkspace(workspaceId, options)
+    const current = this.mainReference?.sessionId
+    if (current !== undefined && members.includes(current)) this.clearMain()
+  }
+
+  async unarchiveWorkspace(workspaceId: WorkspaceId): Promise<void> {
+    await this.workspaces.unarchiveWorkspace(workspaceId)
   }
 
   async deleteSession(sessionId: SessionId): Promise<void> {
@@ -539,7 +562,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       && !workspaces.archivedSessionIds.includes(summary.id)) {
       sessionId = await this.restoreBlank(workspace.workspaceId, summary.id)
     }
-    let target = workspace?.workspaceId ?? recentWorkspace(workspaces.items, sessions.byId)
+    let target = workspace?.workspaceId ?? recentWorkspace(activeWorkspaces(workspaces), sessions.byId)
     if (target === undefined && workspaces.items.length === 0 && sessions.ids.length === 0) {
       const prepared = await this.initializeDefaultWorkspace(navigation)
       if (navigation.aborted) return
@@ -631,6 +654,15 @@ function creationFailureMessage(error: unknown): string {
   const refused = sessionCreateErrorOf(error)
   if (refused !== undefined) return `${refused.rpcError.code}: ${refused.rpcError.message}`
   return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * The Workspaces an unscoped navigation may fall back to: archived ones are
+ * out of the active list, so neither New Session nor restoration lands there.
+ */
+function activeWorkspaces(snapshot: WorkspaceSnapshot): readonly WorkspaceView[] {
+  const archived = snapshot.archivedWorkspaceIds ?? []
+  return archived.length === 0 ? snapshot.items : snapshot.items.filter(item => !archived.includes(item.workspaceId))
 }
 
 /** Stable tie-breaking follows Host Workspace order. */

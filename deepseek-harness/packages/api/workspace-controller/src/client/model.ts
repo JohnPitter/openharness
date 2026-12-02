@@ -7,6 +7,8 @@ import type { RemoteFailure, RemoteResult, TypertClientRemote } from '@deepseek-
 import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
+  WorkspaceArchiveWorkspaceRequest,
+  WorkspaceArchiveWorkspaceValue,
   WorkspaceBaseline,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
@@ -35,6 +37,11 @@ export interface WorkspaceSnapshot {
   readonly archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds']
   /** Complete registry-global pin set, most recently pinned first. */
   readonly pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']
+  /**
+   * Archived Workspaces in archive order; their rows stay in `items`.
+   * Optional for snapshot producers that predate Workspace archive; read it as `?? []`.
+   */
+  readonly archivedWorkspaceIds?: WorkspaceArchiveWorkspaceValue['archivedWorkspaceIds']
   readonly state: 'idle' | 'loading' | 'error'
   readonly phase: WorkspaceListPhase
   readonly error: RemoteFailure | null
@@ -54,6 +61,8 @@ export interface WorkspaceFollowSink {
   replaceArchived(sessionIds: WorkspaceArchiveValue['archivedSessionIds']): void
   /** Replace the complete pinned Session set. */
   replacePinned(pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']): void
+  /** Replace the complete archived Workspace set. */
+  replaceArchivedWorkspaces(archivedWorkspaceIds: WorkspaceArchiveWorkspaceValue['archivedWorkspaceIds']): void
 }
 
 /**
@@ -63,6 +72,7 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   private items: readonly WorkspaceView[] = []
   private archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds'] = []
   private pinnedSessionIds: WorkspacePinValue['pinnedSessionIds'] = []
+  private archivedWorkspaceIds: WorkspaceArchiveWorkspaceValue['archivedWorkspaceIds'] = []
   private state: WorkspaceSnapshot['state'] = 'loading'
   private phase: WorkspaceListPhase = 'pending'
   private error: RemoteFailure | null = null
@@ -224,6 +234,51 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   }
 
   /**
+   * Archive one Workspace and install the returned archived Workspace and
+   * Session sets. Shares the archive-request sequence with Session archive,
+   * so a reply superseded by a later archive request or a pushed set installs nothing.
+   * @param workspaceId - Workspace to archive.
+   * @param options - Whether the Host stops member Sessions' running work instead of refusing.
+   * @returns generated Remote result.
+   */
+  async archiveWorkspace(
+    workspaceId: WorkspaceArchiveWorkspaceRequest['workspaceId'],
+    options: Pick<WorkspaceArchiveWorkspaceRequest, 'stopActivity'> = {},
+  ): Promise<RemoteResult<WorkspaceArchiveWorkspaceValue>> {
+    const requestSeq = ++this.archiveRequestSeq
+    const result = await this.remote.archiveWorkspace({
+      workspaceId,
+      ...(options.stopActivity === true ? { stopActivity: true } : {}),
+    })
+    if (result.ok && requestSeq === this.archiveRequestSeq) {
+      this.installArchived(result.value.archivedSessionIds)
+      this.installArchivedWorkspaces(result.value.archivedWorkspaceIds)
+      // The Host drops archived Sessions' pins in the same durable write.
+      const archived = new Set(result.value.archivedSessionIds)
+      this.installPinned(this.pinnedSessionIds.filter(id => !archived.has(id)))
+    }
+    return result
+  }
+
+  /**
+   * Unarchive one Workspace and install the returned archived Workspace and Session sets.
+   * A reply superseded by a later archive request or a pushed set installs nothing.
+   * @param workspaceId - Workspace to unarchive.
+   * @returns generated Remote result.
+   */
+  async unarchiveWorkspace(
+    workspaceId: WorkspaceArchiveWorkspaceRequest['workspaceId'],
+  ): Promise<RemoteResult<WorkspaceArchiveWorkspaceValue>> {
+    const requestSeq = ++this.archiveRequestSeq
+    const result = await this.remote.unarchiveWorkspace({ workspaceId })
+    if (result.ok && requestSeq === this.archiveRequestSeq) {
+      this.installArchived(result.value.archivedSessionIds)
+      this.installArchivedWorkspaces(result.value.archivedWorkspaceIds)
+    }
+    return result
+  }
+
+  /**
    * Pin one Session and install the returned complete pin set.
    * A reply superseded by a later pin request or a pushed set installs nothing.
    * @param sessionId - Session to pin.
@@ -268,6 +323,7 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     this.installViews(baseline.items)
     this.installArchived(baseline.archivedSessionIds)
     this.installPinned(baseline.pinnedSessionIds)
+    this.installArchivedWorkspaces(baseline.archivedWorkspaceIds ?? [])
     this.state = 'idle'
     this.phase = 'ready'
     this.error = null
@@ -306,6 +362,15 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   replacePinned(pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']): void {
     this.pinRequestSeq++
     this.installPinned(pinnedSessionIds)
+  }
+
+  /**
+   * Replace the archived Workspace set from the current follow generation.
+   * @param archivedWorkspaceIds - complete Host-confirmed archived Workspace set.
+   */
+  replaceArchivedWorkspaces(archivedWorkspaceIds: WorkspaceArchiveWorkspaceValue['archivedWorkspaceIds']): void {
+    this.archiveRequestSeq++
+    this.installArchivedWorkspaces(archivedWorkspaceIds)
   }
 
   /** Keep the last complete projection visible while a lost carrier reconnects. */
@@ -350,6 +415,7 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
       items: this.items,
       archivedSessionIds: this.archivedSessionIds,
       pinnedSessionIds: this.pinnedSessionIds,
+      archivedWorkspaceIds: this.archivedWorkspaceIds,
       state: this.state,
       phase: this.phase,
       error: this.error,
@@ -360,6 +426,15 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     if (archivedSessionIds.length === this.archivedSessionIds.length
       && archivedSessionIds.every((id, index) => id === this.archivedSessionIds[index])) return
     this.archivedSessionIds = [...archivedSessionIds]
+    this.invalidate()
+  }
+
+  private installArchivedWorkspaces(
+    archivedWorkspaceIds: WorkspaceArchiveWorkspaceValue['archivedWorkspaceIds'],
+  ): void {
+    if (archivedWorkspaceIds.length === this.archivedWorkspaceIds.length
+      && archivedWorkspaceIds.every((id, index) => id === this.archivedWorkspaceIds[index])) return
+    this.archivedWorkspaceIds = [...archivedWorkspaceIds]
     this.invalidate()
   }
 

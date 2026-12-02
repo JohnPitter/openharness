@@ -21,6 +21,7 @@ import WorkspaceRegistry, {
   WorkspaceOrderInvalidError,
 } from '../src/index.ts'
 import type { WorkspaceDomainState, WorkspaceRecord } from '../src/index.ts'
+import { workspaceDomainState as workspaceDomainStateSchema } from '../src/spec.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath } from '../src/paths.ts'
 import * as workspacePaths from '../src/paths.ts'
 
@@ -206,7 +207,7 @@ describe('WorkspaceRegistry lifecycle and bootstrap', () => {
     await fiber.await()
     expect(ctx.workspaceRegistry.list()).toEqual([])
     expect(list).toHaveBeenCalledTimes(1)
-    expect(storedState(pool)).toEqual({ initialized: true, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [] })
+    expect(storedState(pool)).toEqual({ initialized: true, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [], archivedWorkspaces: [] })
   })
 
   it('bootstraps once from list headers only, in workspace/session createdAt order', async () => {
@@ -269,7 +270,7 @@ describe('WorkspaceRegistry lifecycle and bootstrap', () => {
     const second = await harness({ pool, sessions: [header('late', late, 100)] })
     expect(second.list).not.toHaveBeenCalled()
     expect(second.registry.list()).toEqual([])
-    expect(storedState(pool)).toEqual({ initialized: true, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [] })
+    expect(storedState(pool)).toEqual({ initialized: true, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [], archivedWorkspaces: [] })
   })
 
   it('reuses partial records after a bootstrap record write fails', async () => {
@@ -523,7 +524,7 @@ describe('WorkspaceRegistry create and lookup', () => {
     await expect(result.registry.delete(workspace.id)).resolves.toBe(false)
     expect(result.registry.get(workspace.id)).toBeUndefined()
     expect(result.registry.list()).toEqual([])
-    expect(storedState(result.pool)).toEqual({ initialized: true, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [] })
+    expect(storedState(result.pool)).toEqual({ initialized: true, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [], archivedWorkspaces: [] })
     expect(result.pool.media.get('workspace')!.tables.get('workspaces')!.has(workspace.id)).toBe(false)
     await expect(realpath(dir)).resolves.toBe(dir)
     expect(result.list).toHaveBeenCalledTimes(1)
@@ -568,6 +569,7 @@ describe('WorkspaceRegistry create and lookup', () => {
       workspaceIds: [],
       archivedSessionIds: [],
       pinnedSessionIds: [],
+      archivedWorkspaces: [],
       pendingMutation: { operation: 'delete', workspaceId: workspace.id },
     })
     const reregistered = await first.registry.create(dir)
@@ -577,6 +579,7 @@ describe('WorkspaceRegistry create and lookup', () => {
       workspaceIds: [reregistered.id],
       archivedSessionIds: [],
       pinnedSessionIds: [],
+      archivedWorkspaces: [],
     })
     await first.fiber.dispose()
 
@@ -1017,7 +1020,7 @@ describe('header-validated membership projection', () => {
     const createRecovery = await harness({ pool: interruptedCreate })
     expect(createRecovery.registry.list()).toEqual([])
     expect(interruptedCreate.media.get('workspace')!.tables.get('workspaces')!.has(createId)).toBe(false)
-    expect(storedState(interruptedCreate)).toEqual({ initialized: true, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [] })
+    expect(storedState(interruptedCreate)).toEqual({ initialized: true, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [], archivedWorkspaces: [] })
 
     const interruptedDelete = storedPool(
       [[deleteId, record(deleteDir, [])]],
@@ -1030,7 +1033,7 @@ describe('header-validated membership projection', () => {
     const deleteRecovery = await harness({ pool: interruptedDelete })
     expect(deleteRecovery.registry.list()).toEqual([])
     expect(interruptedDelete.media.get('workspace')!.tables.get('workspaces')!.has(deleteId)).toBe(false)
-    expect(storedState(interruptedDelete)).toEqual({ initialized: true, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [] })
+    expect(storedState(interruptedDelete)).toEqual({ initialized: true, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [], archivedWorkspaces: [] })
 
     const corruptPending = storedPool(
       [[deleteId, record(deleteDir, [])]],
@@ -1304,6 +1307,172 @@ describe('registry-global session unarchive', () => {
 
     const second = await harness({ pool, sessions })
     expect(second.registry.archivedSessionIds).toEqual(['kept'])
+  })
+})
+
+describe('registry-global Workspace archive', () => {
+  /** Two Workspaces: `home` holds s1..s3, `other` holds o1. */
+  async function twoWorkspaces(pool?: MemoryMediaPool) {
+    const home = await makeDir('ws-archive-home')
+    const other = await makeDir('ws-archive-other')
+    const sessions = [header('s1', home, 100), header('s2', home, 200), header('s3', home, 300), header('o1', other, 400)]
+    const result = await harness({ ...pool === undefined ? {} : { pool }, sessions })
+    const byPath = (path: string) => result.registry.list().find(workspace => workspace.path === path)!
+    return { ...result, home: byPath(home), other: byPath(other), homePath: home, sessions }
+  }
+
+  it('archives every member Session and unarchives only the ones its archive moved', async () => {
+    const result = await twoWorkspaces()
+    await result.registry.archiveSession(brandString<SessionId>('s1'))
+    await result.registry.pinSession(brandString<SessionId>('s2'))
+
+    await result.registry.archiveWorkspace(result.home.id)
+    expect(result.registry.archivedWorkspaceIds).toEqual([result.home.id])
+    expect(result.registry.archivedSessionIds).toEqual(['s1', 's3', 's2'])
+    expect(result.registry.pinnedSessionIds).toEqual([])
+    // The mark records only what this archive moved; s1 was archived on its own.
+    expect(storedState(result.pool).archivedWorkspaces).toEqual([{ workspaceId: result.home.id, sessionIds: ['s3', 's2'] }])
+    // Accounting and order are untouched: the Workspace keeps its slot and its members.
+    expect(result.registry.list().map(workspace => workspace.id)).toContain(result.home.id)
+    expect(result.home.sessionIds).toEqual(['s3', 's2', 's1'])
+    expect(result.other.sessionIds).toEqual(['o1'])
+
+    // Repeat archive is write-free.
+    const writes = result.changes.filter(change => change.table === '').length
+    await result.registry.archiveWorkspace(result.home.id)
+    expect(result.changes.filter(change => change.table === '').length).toBe(writes)
+
+    await result.registry.unarchiveWorkspace(result.home.id)
+    expect(result.registry.archivedWorkspaceIds).toEqual([])
+    expect(result.registry.archivedSessionIds).toEqual(['s1'])
+    expect(storedState(result.pool).archivedWorkspaces).toEqual([])
+    // Unarchiving an active Workspace is a write-free no-op.
+    const after = result.changes.filter(change => change.table === '').length
+    await result.registry.unarchiveWorkspace(result.home.id)
+    expect(result.changes.filter(change => change.table === '').length).toBe(after)
+  })
+
+  it('rejects unknown Workspace ids without writing', async () => {
+    const result = await twoWorkspaces()
+    const ghost = brandString<WorkspaceId>('00000000-0000-4000-8000-0000000000ff')
+    await expect(result.registry.archiveWorkspace(ghost)).rejects.toMatchObject({ name: 'WorkspaceUnknownWorkspaceError' })
+    await expect(result.registry.unarchiveWorkspace(ghost)).rejects.toMatchObject({ name: 'WorkspaceUnknownWorkspaceError' })
+    expect(result.changes.filter(change => change.table === '')).toEqual([])
+  })
+
+  it('refuses when a member Session runs work, naming each one, and stops it on request', async () => {
+    const result = await twoWorkspaces()
+    result.ctx.on('workspace/session-activity', async ({ sessionId }, next) => {
+      const rest = await next()
+      return sessionId === 's2' ? [{ kind: 'probe' }, ...rest] : rest
+    })
+    const stopped: SessionId[] = []
+    result.ctx.on('workspace/session-stop', ({ sessionId }) => { stopped.push(sessionId) })
+
+    await expect(result.registry.archiveWorkspace(result.home.id)).rejects.toMatchObject({
+      name: 'WorkspaceActiveWorkspaceError',
+      workspaceId: result.home.id,
+      sessions: [{ sessionId: 's2', activity: [{ kind: 'probe' }] }],
+    })
+    expect(result.registry.archivedWorkspaceIds).toEqual([])
+    expect(result.registry.archivedSessionIds).toEqual([])
+    expect(result.changes.filter(change => change.table === '')).toEqual([])
+
+    await result.registry.archiveWorkspace(result.home.id, { stopActivity: true })
+    expect(result.registry.archivedWorkspaceIds).toEqual([result.home.id])
+    expect(stopped).toEqual(['s3', 's2', 's1'])
+  })
+
+  it('survives a restart and unarchives afterwards', async () => {
+    const pool = new MemoryMediaPool()
+    const first = await twoWorkspaces(pool)
+    await first.registry.archiveSession(brandString<SessionId>('s1'))
+    await first.registry.archiveWorkspace(first.home.id)
+    await first.fiber.dispose()
+
+    const second = await harness({ pool, sessions: first.sessions })
+    expect(second.registry.archivedWorkspaceIds).toEqual([first.home.id])
+    expect(second.registry.archivedSessionIds).toEqual(['s1', 's3', 's2'])
+    await second.registry.unarchiveWorkspace(first.home.id)
+    expect(second.registry.archivedSessionIds).toEqual(['s1'])
+    await second.fiber.dispose()
+
+    const third = await harness({ pool, sessions: first.sessions })
+    expect(third.registry.archivedWorkspaceIds).toEqual([])
+    expect(third.registry.archivedSessionIds).toEqual(['s1'])
+  })
+
+  it('loads media written before the field with no archived Workspace', async () => {
+    const dir = await makeDir('ws-archive-legacy')
+    const legacyId = brandString<WorkspaceId>('00000000-0000-4000-8000-00000000000b')
+    const legacy = storedPool(
+      [[legacyId, record(dir, ['s1'])]],
+      { initialized: true, workspaceIds: [legacyId], archivedSessionIds: ['s1'], pinnedSessionIds: [] },
+    )
+    const result = await harness({ pool: legacy, sessions: [header('s1', dir, 100)] })
+    expect(result.registry.archivedWorkspaceIds).toEqual([])
+    expect(result.registry.archivedSessionIds).toEqual(['s1'])
+    expect(result.registry.list().map(workspace => workspace.id)).toEqual([legacyId])
+  })
+
+  it('stays readable by a schema without the field (0.2.2), which drops only the Workspace mark', async () => {
+    const pool = new MemoryMediaPool()
+    const first = await twoWorkspaces(pool)
+    await first.registry.archiveWorkspace(first.home.id)
+    await first.fiber.dispose()
+
+    // The 0.2.2 schema is this one without `archivedWorkspaces`; zod strips the
+    // unknown key, so the domain opens and the rest of the state is intact.
+    const stored = storedState(pool)
+    const older = workspaceDomainStateSchema.omit({ archivedWorkspaces: true })
+    const parsed = older.parse(stored)
+    expect(parsed).toEqual({
+      initialized: true,
+      workspaceIds: stored.workspaceIds,
+      archivedSessionIds: ['s3', 's2', 's1'],
+      pinnedSessionIds: [],
+    })
+
+    // 0.2.2 rewrites global state without the key; this build then reads the
+    // Workspace as active with its Sessions individually archived.
+    pool.media.get('workspace')!.global = parsed
+    const back = await harness({ pool, sessions: first.sessions })
+    expect(back.registry.archivedWorkspaceIds).toEqual([])
+    expect(back.registry.archivedSessionIds).toEqual(['s3', 's2', 's1'])
+  })
+
+  it('unarchives the Workspace when a new Session attaches to it', async () => {
+    const result = await twoWorkspaces()
+    await result.registry.archiveSession(brandString<SessionId>('s1'))
+    await result.registry.archiveWorkspace(result.home.id)
+    result.setSessions([...result.sessions, header('s4', result.homePath, 500)])
+
+    await result.home.attachSession(brandString<SessionId>('s4'))
+    expect(result.registry.archivedWorkspaceIds).toEqual([])
+    expect(result.registry.archivedSessionIds).toEqual(['s1'])
+    // A repeat attach of a member does not unarchive.
+    await result.registry.archiveWorkspace(result.home.id)
+    await result.home.attachSession(brandString<SessionId>('s4'))
+    expect(result.registry.archivedWorkspaceIds).toEqual([result.home.id])
+  })
+
+  it('unarchiving one member brings the Workspace back and leaves the other members archived', async () => {
+    const result = await twoWorkspaces()
+    await result.registry.archiveWorkspace(result.home.id)
+    await result.registry.unarchiveSession(brandString<SessionId>('s2'))
+    expect(result.registry.archivedWorkspaceIds).toEqual([])
+    expect(result.registry.archivedSessionIds).toEqual(['s3', 's1'])
+    expect(storedState(result.pool).archivedWorkspaces).toEqual([])
+  })
+
+  it('drops the mark when the Workspace is deleted and forgets Sessions from it', async () => {
+    const result = await twoWorkspaces()
+    await result.registry.archiveWorkspace(result.home.id)
+    await result.registry.forgetSession(brandString<SessionId>('s3'))
+    expect(storedState(result.pool).archivedWorkspaces).toEqual([{ workspaceId: result.home.id, sessionIds: ['s2', 's1'] }])
+    await result.registry.delete(result.home.id)
+    expect(result.registry.archivedWorkspaceIds).toEqual([])
+    expect(storedState(result.pool).archivedWorkspaces).toEqual([])
   })
 })
 

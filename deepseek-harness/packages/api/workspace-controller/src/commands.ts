@@ -6,16 +6,20 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { Workspace } from '@deepseek-ai/dsh-workspace'
 import {
   WorkspaceActiveSessionError,
+  WorkspaceActiveWorkspaceError,
   WorkspaceArchivedSessionPinError,
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
   WorkspaceUnknownSessionError,
+  WorkspaceUnknownWorkspaceError,
 } from '@deepseek-ai/dsh-workspace'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { workspaceView } from './feed.ts'
 import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
+  WorkspaceArchiveWorkspaceRequest,
+  WorkspaceArchiveWorkspaceValue,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteRequest,
@@ -27,6 +31,7 @@ import type {
   WorkspacePinValue,
   WorkspaceRenameRequest,
   WorkspaceUnarchiveSessionRequest,
+  WorkspaceUnarchiveWorkspaceRequest,
   WorkspaceUnpinSessionRequest,
   WorkspaceValue,
 } from './types.ts'
@@ -48,6 +53,9 @@ export class WorkspaceCommands {
       try {
         const existing = await this.ctx.workspaceRegistry.resolveByPath(request.path)
         if (existing !== undefined) {
+          // Reopening an archived Workspace's folder brings it back, like a
+          // new Session in it does: an archived Workspace holds no live work.
+          await this.ctx.workspaceRegistry.unarchiveWorkspace(existing.id)
           return { workspace: workspaceView(existing), created: false }
         }
         const workspace = await this.ctx.workspaceRegistry.create(request.path)
@@ -196,6 +204,50 @@ export class WorkspaceCommands {
   }
 
   /**
+   * Archive one Workspace with its member Sessions. Without `stopActivity`
+   * a member Session with running work refuses the archive as
+   * `workspace/workspace-active`, naming each active Session's activity.
+   * @param request - Workspace identity to archive and whether to stop member work.
+   * @returns the complete resulting archived Workspace and Session sets.
+   */
+  async archiveWorkspace(request: WorkspaceArchiveWorkspaceRequest): Promise<WorkspaceArchiveWorkspaceValue> {
+    try {
+      await this.ctx.workspaceRegistry.archiveWorkspace(
+        brandString<WorkspaceId>(request.workspaceId),
+        request.stopActivity === true ? { stopActivity: true } : {},
+      )
+    } catch (error) {
+      if (error instanceof WorkspaceUnknownWorkspaceError) throw workspaceNotFound(request.workspaceId)
+      if (error instanceof WorkspaceActiveWorkspaceError) {
+        throw new RemoteError(
+          'workspace/workspace-active',
+          error.message,
+          { workspaceId: request.workspaceId, sessions: error.sessions },
+          { cause: error },
+        )
+      }
+      throw error
+    }
+    return this.archiveSets()
+  }
+
+  /**
+   * Restore one archived Workspace and the Sessions its archive moved. A
+   * Workspace that is not archived resolves as a no-op.
+   * @param request - Workspace identity to unarchive.
+   * @returns the complete resulting archived Workspace and Session sets.
+   */
+  async unarchiveWorkspace(request: WorkspaceUnarchiveWorkspaceRequest): Promise<WorkspaceArchiveWorkspaceValue> {
+    try {
+      await this.ctx.workspaceRegistry.unarchiveWorkspace(brandString<WorkspaceId>(request.workspaceId))
+    } catch (error) {
+      if (error instanceof WorkspaceUnknownWorkspaceError) throw workspaceNotFound(request.workspaceId)
+      throw error
+    }
+    return this.archiveSets()
+  }
+
+  /**
    * Add one known unarchived Session to the registry-global pin set.
    * @param request - Session identity to pin.
    * @returns the complete resulting pin set, most recently pinned first.
@@ -225,6 +277,13 @@ export class WorkspaceCommands {
   async unpinSession(request: WorkspaceUnpinSessionRequest): Promise<WorkspacePinValue> {
     await this.ctx.workspaceRegistry.unpinSession(request.sessionId)
     return { pinnedSessionIds: [...this.ctx.workspaceRegistry.pinnedSessionIds] }
+  }
+
+  private archiveSets(): WorkspaceArchiveWorkspaceValue {
+    return {
+      archivedWorkspaceIds: [...this.ctx.workspaceRegistry.archivedWorkspaceIds],
+      archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds],
+    }
   }
 
   private requireWorkspace(workspaceId: WorkspaceId): Workspace {

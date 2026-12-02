@@ -13,7 +13,7 @@ import { ArchiveToastEntry, ToastEntry, WorkspaceToast } from './Toast.tsx'
 export function registerToasts(
   ctx: Context,
   viewStore: WorkspaceViewStoreHandle,
-  actions: Pick<RowToastActions, 'undoArchive' | 'showArchived' | 'openForkSource'>,
+  actions: Pick<RowToastActions, 'undoArchive' | 'showArchived' | 'openForkSource' | 'undoWorkspaceArchive'>,
 ): void {
   const archiveFilterAction: ArchiveToastInjected['filterAction'] = (t, dismiss) => ({
     prefix: t('toast.archivedOr'), label: t('toast.archivedFilter'),
@@ -87,6 +87,21 @@ export function registerToasts(
         }),
       }),
     }, ToastEntry<PropsRuntime<'workspace.toast', 'forkRequiresOpen'>>)
+    yield ctx.slots.register({
+      name: 'workspace.toast', key: 'workspaceArchived', locale: 'workspace',
+      inject: (): ToastDisplayInjected<'workspaceArchived'> => ({
+        display: (notice, t, dismiss) => ({
+          text: t('toast.workspaceArchived'), tone: 'success', holdMs: 6000,
+          actions: [{ label: t('toast.archivedUndo'), onClick: () => { dismiss(); actions.undoWorkspaceArchive(notice.workspaceId) } }],
+        }),
+      }),
+    }, ToastEntry<PropsRuntime<'workspace.toast', 'workspaceArchived'>>)
+    yield ctx.slots.register({
+      name: 'workspace.toast', key: 'workspaceArchiveFailed', locale: 'workspace',
+      inject: (): ToastDisplayInjected<'workspaceArchiveFailed'> => ({
+        display: (notice, t) => ({ text: t('toast.workspaceArchiveFailed', { message: notice.message }), tone: 'warning', holdMs: 6000 }),
+      }),
+    }, ToastEntry<PropsRuntime<'workspace.toast', 'workspaceArchiveFailed'>>)
     for (const key of ['archived', 'stoppedAndArchived'] as const) {
       yield ctx.slots.register({
         name: 'workspace.toast', key, locale: 'workspace', store: viewStore,
