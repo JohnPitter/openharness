@@ -391,44 +391,44 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
       <AnimatedRows className={styles['modelList'] as string} rowKeys={rowState.rows.map(row => String(row.key))} ready resetKey="">
         {rowState.rows.map(({ model, key, expanded, order, marked }, index) => (
           <Fragment key={key}>
-          {/* Rows carrying a display-only `group` (OpenCode's Free/Zen/Go
+            {/* Rows carrying a display-only `group` (OpenCode's Free/Zen/Go
               tiers) open their run with that heading; the order stays the
               stored order, so row state keyed by position is untouched. */}
-          {groupHeadingAt(index) === undefined ? null : (
-            <p className={styles['modelGroupHeading']}>{groupHeadingAt(index)}</p>
-          )}
-          <ModelRow
-            rowKey={key}
-            order={order}
-            model={model}
-            position={index + 1}
-            inputField="input"
-            inputFallback={inputDefaults.get(textOf(model, 'id')) ?? props.defaultInput}
-            inputLoading={catalogProvider !== undefined && catalog === undefined}
-            reasoningLevels={props.reasoningLevels}
-            reasoningLevelsOnly={props.reasoningLevelsOnly}
-            expanded={expanded}
-            failures={shownFailures(marked, failures[index] as ModelRowFailures)}
-            disabled={disabled}
-            t={t}
-            contextWindow={{
-              value: capacityText(model, index, 'contextWindow'),
-              placeholder: capacityHint('contextWindow'),
-              onChange: (text) => { editCapacity(index, 'contextWindow', text) },
-            }}
-            maxTokens={{
-              value: capacityText(model, index, 'maxTokens'),
-              placeholder: capacityHint('maxTokens'),
-              onChange: (text) => { editCapacity(index, 'maxTokens', text) },
-            }}
-            onFieldChange={(field, value) => { patch(index, { [field]: value }) }}
-            onChange={(next) => { onChange(models.map((row, at) => at === index ? next : row)) }}
-            onToggle={() => { rowState.toggle(index) }}
-            onRemove={() => {
-              onChange(models.filter((_model, at) => at !== index))
-              rowState.forget(new Set([index]))
-            }}
-          />
+            {groupHeadingAt(index) === undefined ? null : (
+              <p className={styles['modelGroupHeading']}>{groupHeadingAt(index)}</p>
+            )}
+            <ModelRow
+              rowKey={key}
+              order={order}
+              model={model}
+              position={index + 1}
+              inputField="input"
+              inputFallback={inputDefaults.get(textOf(model, 'id')) ?? props.defaultInput}
+              inputLoading={catalogProvider !== undefined && catalog === undefined}
+              reasoningLevels={props.reasoningLevels}
+              reasoningLevelsOnly={props.reasoningLevelsOnly}
+              expanded={expanded}
+              failures={shownFailures(marked, failures[index] as ModelRowFailures)}
+              disabled={disabled}
+              t={t}
+              contextWindow={{
+                value: capacityText(model, index, 'contextWindow'),
+                placeholder: capacityHint('contextWindow'),
+                onChange: (text) => { editCapacity(index, 'contextWindow', text) },
+              }}
+              maxTokens={{
+                value: capacityText(model, index, 'maxTokens'),
+                placeholder: capacityHint('maxTokens'),
+                onChange: (text) => { editCapacity(index, 'maxTokens', text) },
+              }}
+              onFieldChange={(field, value) => { patch(index, { [field]: value }) }}
+              onChange={(next) => { onChange(models.map((row, at) => at === index ? next : row)) }}
+              onToggle={() => { rowState.toggle(index) }}
+              onRemove={() => {
+                onChange(models.filter((_model, at) => at !== index))
+                rowState.forget(new Set([index]))
+              }}
+            />
           </Fragment>
         ))}
       </AnimatedRows>
