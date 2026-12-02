@@ -122,7 +122,7 @@
       name: '@deepseek-ai/dsh-authorization'
 
     - id: deepseek-account
-      name: '@deepseek-ai/dsh-deepseek-account-platform'
+      name: '@deepseek-ai/dsh-deepseek-account'
       config:
         desktopPlatform: !!js "ctx.get('profileContext')?.name === 'desktop' && ['darwin', 'win32'].includes(process.platform) ? process.platform : null"
 
@@ -605,6 +605,14 @@
     - id: subagent
       name: '@deepseek-ai/dsh-subagent'
 
+    - id: agent-team
+      name: '@deepseek-ai/dsh-agent-team'
+      config:
+        maxTasks: 256
+
+    - id: tool-agent-team
+      name: '@deepseek-ai/dsh-tool-agent-team'
+
     - id: subagent-spawn-in-process
       name: '@deepseek-ai/dsh-subagent-spawn-in-process'
       config:
@@ -619,6 +627,8 @@
     # separately loaded follow-up tool registers the one global `send_message`.
     - id: tool-subagent-control
       name: '@deepseek-ai/dsh-tool-subagent-control'
+      config:
+        interrupt: false
 
     - id: tool-subagent
       name: '@deepseek-ai/dsh-tool-subagent'
@@ -705,15 +715,20 @@
     # The shared base enables the stable model-facing web_search and web_fetch
     # tools. The Web app disables this host row and composes both tools per agent
     # preset; products with a stricter network policy override tool-web.
-    # OpenHarness: DuckDuckGo HTML search is the default and needs no key.
-    # DeepSeek native search stays in the composition disabled so an overlay can
-    # re-enable it; that route bills DEEPSEEK_API_KEY even when chat uses another
-    # provider. Anonymous fetch accepts only public HTTP(S) destinations,
-    # resolves and validates every destination, and pins every actual connection.
-    # Search timeout is 60s for this shipped route while the provider-neutral
-    # tool default remains 30s. The DeepSeek Search and Fetch APIs register as
-    # deepseek-search-api and deepseek-fetch-api with the DeepSeek credential; the
-    # Web search settings switch selects both in place of these defaults.
+    # OpenHarness: DuckDuckGo HTML search is pinned as the search provider and
+    # needs no key. Upstream composes no fixed provider, so dsh-web would select
+    # per model route (legacy Messages search on a DeepSeek route, the DeepSeek
+    # Search API on every other route) and bill DEEPSEEK_API_KEY even when chat
+    # uses another provider. DeepSeek native search stays in the composition
+    # disabled so an overlay can re-enable it. Fetch defaults to the anonymous
+    # local fetcher (http), which accepts only public HTTP(S) destinations,
+    # resolves and validates every destination, and pins every actual
+    # connection. The DeepSeek Search and Fetch APIs (deepseek-search-api,
+    # deepseek-fetch-api) stay registered; the Web search provider and Web fetch
+    # provider menus on the Web search and fetch settings page select a provider
+    # for each capability in place of these defaults. This composition gives
+    # web_search 60s whichever provider serves it; the provider-neutral tool
+    # default remains 30s.
     - id: web
       name: '@deepseek-ai/dsh-web'
       config:
@@ -731,8 +746,6 @@
 
     - id: web-deepseek-api
       name: '@deepseek-ai/dsh-web-deepseek-api'
-      config:
-        apiKeyEnv: DEEPSEEK_API_KEY
 
     - id: web-fetch-http
       name: '@deepseek-ai/dsh-web-fetch-http'

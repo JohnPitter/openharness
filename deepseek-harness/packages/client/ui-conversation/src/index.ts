@@ -1,4 +1,4 @@
-/** Host registration for browser conversation preferences. */
+/** Browser conversation preferences. */
 import type {} from '@deepseek-ai/dsh-settings'
 import type { CompactionUserSettingsSource } from '@deepseek-ai/dsh-compaction-basic'
 
@@ -40,7 +40,7 @@ export const Config = z.object({
   [COMPACTION_THRESHOLD_FIELD]: z.union(COMPACTION_THRESHOLD_PERCENTS.map(percent => z.const(percent))).volatile(),
 })
 
-/** Host preferences are consumed through the configuration form projection.
+/** Register browser conversation preferences.
  * @param ctx Plugin context used for optional settings presentation.
  * @param config Live preferences; the compaction fields back `compactionUserSettings`.
  */

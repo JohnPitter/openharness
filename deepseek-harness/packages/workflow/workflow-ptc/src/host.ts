@@ -205,17 +205,15 @@ export class PtcWorkflowRun implements WorkflowRun {
       label: `${this.meta.name} child ${callId}`,
       delivery: 'caller',
       signal: this.controller.signal,
-      request: {
-        cwd: await this.cwd,
-        // A Workflow planner forwards the user's images to each worker.
-        prompt: spawnPromptWithParentImages(request.prompt, this.parent),
-        parent: this.parent,
-        ...request.schema === undefined ? {} : { outputSchema: request.schema },
-        ...request.provider === undefined && request.model === undefined ? {} : {
-          agentOptions: {
-            ...request.provider === undefined ? {} : { provider: request.provider },
-            ...request.model === undefined ? {} : { model: request.model },
-          },
+      cwd: await this.cwd,
+      // A Workflow planner forwards the user's images to each worker.
+      prompt: spawnPromptWithParentImages(request.prompt, this.parent),
+      parent: this.parent,
+      ...request.schema === undefined ? {} : { outputSchema: request.schema },
+      ...request.provider === undefined && request.model === undefined ? {} : {
+        agentOptions: {
+          ...request.provider === undefined ? {} : { provider: request.provider },
+          ...request.model === undefined ? {} : { model: request.model },
         },
       },
     })

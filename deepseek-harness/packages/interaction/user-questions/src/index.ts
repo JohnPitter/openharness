@@ -154,13 +154,12 @@ export class UserQuestionService extends TypertRemoteService {
         'human interaction requires the exact live calling agent when an agent is supplied',
         'CALLER_NOT_LIVE')
     }
-    if (!agents.roots().includes(agent)) throw delegatedCaller()
+    if (agent.session.header.origin === 'subagent') throw delegatedCaller()
   }
 
   /**
-   * Whether a supplied caller is delegated: a live child owned by another
-   * agent, or a continuable `origin: 'subagent'` root whose parent session is
-   * still live. Such a caller never waits on a human answerer.
+   * Whether a supplied caller is delegated: explicit subagent origin, which
+   * every managed child carries. Such a caller never waits on a human answerer.
    * @throws {UserQuestionError} `CALLER_NOT_LIVE` when the agent is not the registry's exact live instance.
    */
   private isDelegated(agent: Agent): boolean {
@@ -170,7 +169,7 @@ export class UserQuestionService extends TypertRemoteService {
         'human interaction requires the exact live calling agent when an agent is supplied',
         'CALLER_NOT_LIVE')
     }
-    return isDelegatedQuestionCaller(agents, agent)
+    return isDelegatedQuestionCaller(agent)
   }
 
   private continued(agent: Agent): readonly PendingUserQuestion[] {
@@ -304,13 +303,11 @@ export class UserQuestionService extends TypertRemoteService {
    * Ask the scoped answerer waterfall and wait for the user's answer.
    *
    * When a caller supplies an agent, human interaction waits on a UI only for
-   * the exact live runtime root the human is answering. A delegated caller —
-   * a live child owned by another agent, or a continuable `origin: 'subagent'`
-   * agent whose parent session is still live — never waits: `ask()` selects
+   * the exact live instance of an ordinary Session. A delegated caller — an
+   * agent with explicit `origin: 'subagent'` — never waits: `ask()` selects
    * the recommended option label (else the first) and returns. Optionless
-   * batches still fail with `DELEGATED_CALLER`. Durable lineage alone does not
-   * decide: a lineage-bearing session resumed as a new runtime root with no
-   * live parent may ask normally.
+   * batches still fail with `DELEGATED_CALLER`. Historical ordinary forks may
+   * retain parent metadata and still ask normally.
    *
    * @param request Questions, owner agent, and abort signal.
    * @returns The answer chosen by the human, or the auto-selected delegated options.
