@@ -188,6 +188,12 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   }, [catalogProvider, operations, probe.settingsNs])
   const catalog = inheritedCatalog?.provider === catalogProvider ? inheritedCatalog?.models : undefined
   const inputDefaults = useMemo(() => new Map(catalog?.map(model => [model.id, model.inputModalities])), [catalog])
+  // Catalog models absent from a non-empty stored list (see the notice below).
+  const newCatalogModels = useMemo(() => {
+    if (models.length === 0 || catalog === undefined) return []
+    const listed = new Set(models.map(model => textOf(model, 'id')))
+    return catalog.filter(model => !listed.has(model.id))
+  }, [models, catalog])
   const [candidates, setCandidates] = useState<readonly LlmDiscoveredModel[] | undefined>(undefined)
   // Candidates whose checkbox the user flipped from its default. The default
   // is read from the list at render, so a row drafted while the fetch was in
@@ -386,7 +392,43 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
           catalog; a route the adapter does not ship has nothing to inherit,
           and its card names the missing model beside its actions. */}
       {models.length === 0 && catalogProvider !== undefined
-        ? <p className={styles['modelEmpty']}>{t('modelsInherited')}</p>
+        ? (
+          <>
+            <p className={styles['modelEmpty']}>
+              {catalog !== undefined && catalog.length > 0 ? t('modelsCatalogDefaults') : t('modelsInherited')}
+            </p>
+            {catalog === undefined || catalog.length === 0 ? null : (
+              <ul className={styles['modelCatalogList']} aria-label={t('models')}>
+                {catalog.map(model => (
+                  <li key={model.id} className={styles['modelCatalogItem']}>
+                    <span>{model.name ?? model.id}</span>
+                    {model.name === undefined || model.name === model.id ? null : <code>{model.id}</code>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )
+        : null}
+      {/* A stored list replaces the catalog, so models the catalog gained after
+          the list was adopted would never reach the picker. They are announced
+          here and added only on request; the stored list is never rewritten
+          behind the user's back. */}
+      {newCatalogModels.length > 0
+        ? (
+          <p className={styles['modelEmpty']}>
+            {t('modelsCatalogNew').replace('{count}', () => String(newCatalogModels.length))}
+            {' '}
+            <button
+              type="button"
+              className={styles['textAction']}
+              disabled={disabled}
+              onClick={() => { onChange([...models, ...newCatalogModels.map(model => ({ id: model.id }))]) }}
+            >
+              {t('modelsCatalogAddNew')}
+            </button>
+          </p>
+        )
         : null}
       <AnimatedRows className={styles['modelList'] as string} rowKeys={rowState.rows.map(row => String(row.key))} ready resetKey="">
         {rowState.rows.map(({ model, key, expanded, order, marked }, index) => (
