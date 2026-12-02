@@ -38,6 +38,7 @@ import { en, ja, es, fr, de, ru, pt, zh, type ModelKey } from './locales.ts'
 import { orderModelProviders } from './provider-order.ts'
 import { WorkerModelStore } from './worker-store.ts'
 import { QuotaRing } from './QuotaRing.tsx'
+import { QuotaDetail, QuotaSummary } from './QuotaStatus.tsx'
 import type { QuotaRingInjected, UsageApi, UsageStatusChipInjected } from './usage-slots.ts'
 import { UsageStatusChip } from './UsageStatusChip.tsx'
 import { RemoteChip } from './RemoteChip.tsx'
@@ -307,6 +308,20 @@ export function apply(ctx: ClientContext): void {
       locale: NS,
       inject: (): QuotaRingInjected => ({ directory, loadAccountUsage }),
     }, QuotaRing))
+    // The same lead window as a compact labelled value after the context
+    // percentage, and every window as a section of the status-row popover.
+    scope.slots.inject('conversation.input.meterSummary', () => scope.slots.register({
+      name: 'conversation.input.meterSummary',
+      locale: NS,
+      inject: (): QuotaRingInjected => ({ directory, loadAccountUsage }),
+    }, QuotaSummary))
+    scope.slots.inject('conversation.input.meterDetail', () => scope.slots.register({
+      name: 'conversation.input.meterDetail',
+      id: 'account-quota',
+      order: 0,
+      locale: NS,
+      inject: (): QuotaRingInjected => ({ directory, loadAccountUsage }),
+    }, QuotaDetail))
   })
 
   // Settings → Limits (quotas) then Status (local history). Independent

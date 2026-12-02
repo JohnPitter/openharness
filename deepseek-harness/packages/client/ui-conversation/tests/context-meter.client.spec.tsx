@@ -74,6 +74,25 @@ describe('ContextMeter', () => {
     expect(view.queryByRole('dialog')).toBeNull()
   })
 
+  it('leaves its reading to the status-row popover when the owner turns the tooltip off', () => {
+    vi.useFakeTimers()
+    try {
+      const view = render(
+        <ContextMeter
+          useProjection={projections({ contextPressure: { pressureTokens: 32_000, contextWindow: 128_000 } })}
+          t={t}
+          Portal={Portal}
+          tooltip={false}
+        />,
+      )
+      fireEvent.pointerEnter(view.getByRole('button', { name: '上下文已用 25%' }))
+      act(() => { vi.advanceTimersByTime(200) })
+      expect(view.queryByRole('tooltip')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('renders its reading tooltip outside the composer subtree', () => {
     vi.useFakeTimers()
     try {

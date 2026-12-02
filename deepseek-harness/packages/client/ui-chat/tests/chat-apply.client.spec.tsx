@@ -146,6 +146,8 @@ describe('Chat apply wiring', () => {
       .toMatchObject({ kind: 'keyed', scope: 'session' })
     expect(b.runtime.slots.entries('conversation.composer.dock').map(row => row.options.id))
       .toEqual(['activity', 'usage'])
+    expect(b.runtime.slots.entries('conversation.input.meterDetail').map(row => row.options.id))
+      .toEqual(['session-stats'])
     expect(b.runtime.slots.entries('settings.general.group.display.item').map(row => row.options.id))
       .toEqual(['transcript-view', 'performance-usage'])
     expect(b.runtime.slots.entries('settings.general.group.interaction.item').map(row => row.options.id))

@@ -759,7 +759,8 @@ describe('OpenHarness model-selection surfaces', () => {
   it('registers the sidebar chips and the Limits and Status settings sections', async () => {
     const b = await bench()
     expect(b.footers()).toEqual(expect.arrayContaining([
-      'conversation.input.model', 'sidebar.footer.action', 'conversation.input.meterCenter', 'settings.section',
+      'conversation.input.model', 'sidebar.footer.action', 'conversation.input.meterCenter',
+      'conversation.input.meterSummary', 'conversation.input.meterDetail', 'settings.section',
     ]))
   })
 

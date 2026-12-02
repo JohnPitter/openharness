@@ -37,7 +37,7 @@ import { ChatView } from './chat/ChatView.tsx'
 import { ChatFlow } from './chat/ChatFlow.tsx'
 import { registerChatNodeRenderers } from './chat/register-node-renderers.ts'
 import { UserContent } from './chat/UserContent.tsx'
-import { ActivityPill, UsagePill } from './chat/StatsPills.tsx'
+import { ActivityPill, SessionStatsDetail, UsagePill } from './chat/StatsPills.tsx'
 import { registerConversationNodes } from './conversation-nodes/register.ts'
 import { registerFenceLayers } from './fence/register.ts'
 import { QuotaNoticeHost } from './chat/QuotaNoticeHost.tsx'
@@ -375,6 +375,10 @@ export function apply(ctx: Context): void {
       name: 'conversation.composer.dock', id: 'usage', order: 1, locale: NS, inject: statPillInject,
     }, UsagePill)
   })
+  // OpenHarness: the same session figures as a section of the composer status-row popover.
+  ctx.slots.inject('conversation.input.meterDetail', () => ctx.slots.register({
+    name: 'conversation.input.meterDetail', id: 'session-stats', order: 10, locale: NS, inject: statPillInject,
+  }, SessionStatsDetail))
 
   ctx.slots.inject('conversation.approval.detail', () =>
     ctx.slots.register({ name: 'conversation.approval.detail' }, ApprovalCommand))

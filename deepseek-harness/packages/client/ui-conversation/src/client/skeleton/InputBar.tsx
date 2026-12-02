@@ -41,6 +41,8 @@ import { attachmentErrorText, imageSizeText } from '../image-labels.ts'
 import { IMAGE_MEDIA_TYPES, isImageMediaType } from '../service.ts'
 import { ContextMeter } from './ContextMeter.tsx'
 import { observeControlRow } from './control-row-layout.ts'
+import { meterDetailClasses, StatusRow } from './StatusDetail.tsx'
+import statusCss from './StatusDetail.module.css'
 import css from './InputBar.module.css'
 
 export type InputBarProps = ComposerBarProps<keyof typeof inputBarChildren>
@@ -612,19 +614,48 @@ export const InputBar = memo(function InputBar({
           </div>
         </div>
       </div>
-      <div className={css.dock} data-composer-dock>
-        {variant === 'composer' && input !== undefined && sessionId !== undefined
-          ? renderSlot('conversation.composer.dock', {})
-          : null}
-        {activity ? null : (
-          <ContextMeter
-            useProjection={useProjection}
-            t={t}
-            Portal={Portal}
-            center={sessionId === undefined ? null : renderSlot('conversation.input.meterCenter', {})}
-          />
-        )}
-      </div>
+      {variant === 'composer' ? (
+        // OpenHarness: the docked row is one hover/focus target whose popover
+        // shows context, account quota, and session statistics together.
+        <StatusRow
+          className={css.dock}
+          useProjection={useProjection}
+          t={t}
+          Portal={Portal}
+          renderDetail={() => sessionId === undefined
+            ? null
+            : renderSlot('conversation.input.meterDetail', { classes: meterDetailClasses })}
+        >
+          {input !== undefined && sessionId !== undefined
+            ? renderSlot('conversation.composer.dock', {})
+            : null}
+          {activity ? null : (
+            <span className={statusCss.meterGroup}>
+              <ContextMeter
+                useProjection={useProjection}
+                t={t}
+                Portal={Portal}
+                tooltip={false}
+                center={sessionId === undefined ? null : renderSlot('conversation.input.meterCenter', {})}
+              />
+              {sessionId === undefined
+                ? null
+                : renderSlot('conversation.input.meterSummary', { className: statusCss.summary ?? '' })}
+            </span>
+          )}
+        </StatusRow>
+      ) : (
+        <div className={css.dock} data-composer-dock>
+          {activity ? null : (
+            <ContextMeter
+              useProjection={useProjection}
+              t={t}
+              Portal={Portal}
+              center={sessionId === undefined ? null : renderSlot('conversation.input.meterCenter', {})}
+            />
+          )}
+        </div>
+      )}
     </div>
   )
 })
