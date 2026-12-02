@@ -133,7 +133,8 @@ describe('headless command-line provider', () => {
   })
 
   it('rejects an unsupported approval policy as a JSON usage error', async () => {
-    const { task, observed } = await bootStartup(['--json', '--approval-policy', 'always', 'do it'])
+    // OpenHarness: 'always' is the fork's Full access policy, so use a value no build accepts.
+    const { task, observed } = await bootStartup(['--json', '--approval-policy', 'sometimes', 'do it'])
     expect(task).toBeUndefined()
     expect(observed.exits).toEqual([1])
     const event = JSON.parse(observed.out) as Record<string, unknown>

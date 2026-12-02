@@ -42,7 +42,10 @@ describe('dsh-base bundle', () => {
     })
     expect(rows.filter(row => row.id === 'subagent-codex')).toHaveLength(0)
     expect(rows.filter(row => row.id === 'subagent-claude-code')).toHaveLength(0)
-    expect(rows.find(row => row.id === 'web')?.config).toEqual({ fetchProvider: 'http' })
+    // OpenHarness: search stays pinned to keyless DuckDuckGo instead of per-route DeepSeek selection.
+    expect(rows.find(row => row.id === 'web')?.config).toEqual({ searchProvider: 'duckduckgo', fetchProvider: 'http' })
+    expect(rows.find(row => row.id === 'web-search-duckduckgo')).toBeDefined()
+    expect(rows.find(row => row.id === 'web-search-deepseek')?.disabled).toBe(true)
     expect(rows.find(row => row.id === 'web-deepseek-api')).toEqual({ id: 'web-deepseek-api', name: '@deepseek-ai/dsh-web-deepseek-api' })
     expect(rows.find(row => row.id === 'web-fetch-http')).toBeDefined()
     expect(rows.find(row => row.id === 'web-search-deepseek')).toMatchObject({
