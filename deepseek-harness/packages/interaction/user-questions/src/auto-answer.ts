@@ -6,7 +6,7 @@
  * @module @deepseek-ai/dsh-user-questions/auto-answer
  */
 
-import type { Agent, AgentRegistry } from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {
   AskUserQuestionAnswer, AskUserQuestionAnswerItem, AskUserQuestionItem,
 } from './types.ts'
@@ -24,20 +24,15 @@ export function isRecommendedOptionLabel(label: string): boolean {
 }
 
 /**
- * Whether this live agent must not wait on a human channel.
- * Runtime ownership is the primary signal. A continuable child may still be a
- * registry root (created from a manager scope with no initiator); those stay
- * delegated while their durable parent session is live and `origin` is `subagent`.
- * @param agents - Live agent registry that already authenticated `agent`.
- * @param agent - The exact live calling agent.
+ * Whether this live agent must not wait on a human channel. Explicit subagent
+ * origin decides, as it decides the upstream human-interaction boundary: every
+ * managed child (in process or continued) is created with `origin: 'subagent'`,
+ * while ordinary forks that retain parent metadata still ask normally.
+ * @param agent - The exact live calling agent, already authenticated by the registry.
  * @returns true when `ask()` must auto-answer or fail closed instead of waiting.
  */
-export function isDelegatedQuestionCaller(agents: AgentRegistry, agent: Agent): boolean {
-  if (!agents.roots().includes(agent)) return true
-  const header = agent.session.header
-  if (header.origin !== 'subagent') return false
-  const parentId = header.parentSession
-  return parentId !== undefined && agents.get(parentId) !== undefined
+export function isDelegatedQuestionCaller(agent: Agent): boolean {
+  return agent.session.header.origin === 'subagent'
 }
 
 /**

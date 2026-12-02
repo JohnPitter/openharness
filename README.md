@@ -6,7 +6,7 @@
   <img src="frontend/dist/logo.png" width="112" alt="OpenHarness" />
 </p>
 
-OpenHarness é o [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) em app Windows: sidecar Node local, UI oficial, sessões e chaves no seu disco. Sem nuvem no meio. O loop fala direto com o provedor (Cursor no transporte nativo Connect, não Cloud Agent).
+OpenHarness é o [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) em app Windows: sidecar Node local, UI oficial, sessões e chaves no seu disco. Sem nuvem no meio. O loop fala direto com o provedor (Cursor no transporte nativo Connect, não Cloud Agent). Base upstream: `dsh-v0.2.3-alpha.3`.
 
 [Download](https://github.com/JohnPitter/openharness/releases/latest) · [Releases](https://github.com/JohnPitter/openharness/releases) · [Notas para agentes](AGENTS.md)
 
@@ -29,6 +29,8 @@ O app consulta as GitHub Releases públicas. Quando há uma tag mais nova, a tit
 | **Workflow** | O planejador só pensa e delega. O trabalhador pesquisa e edita, no modelo do chip da direita; trocar o preset compacta antes do próximo prompt. |
 | **Marcos** | O modelo que fecha o trabalho grava um marco; o trilho à esquerda empilha ticks do topo e rola quando a lista passa da coluna. Clique abre o preview; clique fora volta ao padrão. |
 | **Editar mensagem** | A última mensagem do usuário é revisada na mesma sessão, sem fork. |
+| **Linha de status** | Hover na linha do composer abre um popover com contexto, cota do plano e estatísticas da sessão; a cota principal aparece ao lado do percentual. |
+| **Arquivar espaço de trabalho** | No menu do workspace: arquiva todas as sessões dele; "Arquivados" desarquiva e devolve só as sessões que o arquivamento moveu. |
 | **Limites e Status** | Settings → Limites: cotas dos planos. Settings → Status: histórico local por dia, tokens e modelos mais usados. |
 | **Busca na web** | DuckDuckGo por padrão, sem chave extra. A busca nativa DeepSeek fica desligada (ela cobra saldo DeepSeek mesmo se o chat for outro). |
 | **Remote** | Opt-in na sidebar. Túnel HTTPS + QR; o celular usa o harness completo enquanto o PC está ligado. |
@@ -67,7 +69,7 @@ Opt-in. O exe publica um HTTPS público a partir de `127.0.0.1` (túnel Cloudfla
 ```powershell
 wails generate module
 Copy-Item -Recurse -Force frontend\wailsjs frontend\dist\wailsjs
-wails build -ldflags "-X openharness/internal/update.Version=0.2.2"
+wails build -ldflags "-X openharness/internal/update.Version=0.3.0"
 go test ./...
 ```
 

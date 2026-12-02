@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply as applyMenus, inject as injectMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -8,7 +9,7 @@ import {
   SlotTestRuntime, stubConfigForm, usePinnedBrowserLanguages,
 } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
+import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -77,17 +78,20 @@ async function bench() {
   runtime.ctx.provide('locale', locale)
   runtime.slots.installLocale(locale)
   runtime.ctx.provide('shortcuts', { catalog: createSnapshotStore([]) })
-  await runtime.mount({ inject: [...injectMenus], apply: applyMenus })
+  await runtime.mount({ inject: [...injectMenus], apply: applyMenus }, syncedConfig({ resolutionTimeoutMs: 1000 }))
   await runtime.root.declare({
     'main': { kind: 'keyed', scope: 'root' },
     'shell.overlay': { kind: 'list', scope: 'root' },
     'conversation.approval.detail': { kind: 'single', scope: 'session' },
+    'settings.general.group.display.item': { kind: 'list', scope: 'root' },
+    'settings.general.group.interaction.item': { kind: 'list', scope: 'root' },
+    // OpenHarness rows live in the untitled General group.
     'settings.general.item': { kind: 'list', scope: 'root' },
   }, (_props: { renderSlot?: unknown }) => null)
   const conversation = await runtime.mount({
     inject: [...injectConversation],
     apply: applyConversation,
-  })
+  }, syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2 }))
   const provide = vi.spyOn(runtime.ctx.uiSession, 'provide')
   const chat = await runtime.mount({ inject: [...injectChat], apply: applyChat })
   const sourceDescriptor = provide.mock.calls[0]?.[0]
@@ -142,8 +146,22 @@ describe('Chat apply wiring', () => {
       .toMatchObject({ kind: 'keyed', scope: 'session' })
     expect(b.runtime.slots.entries('conversation.composer.dock').map(row => row.options.id))
       .toEqual(['activity', 'usage'])
+    expect(b.runtime.slots.entries('conversation.input.meterDetail').map(row => row.options.id))
+      .toEqual(['session-stats'])
+    expect(b.runtime.slots.entries('settings.general.group.display.item').map(row => row.options.id))
+      .toEqual(['transcript-view', 'performance-usage'])
+    expect(b.runtime.slots.entries('settings.general.group.interaction.item').map(row => row.options.id))
+      .toEqual(['composer-enter', 'link-opening'])
+    // OpenHarness rows stay in the untitled General group.
     expect(b.runtime.slots.entries('settings.general.item').map(row => row.options.id))
-      .toEqual(['transcript-view', 'link-opening', 'task-complete-sound', 'composer-enter', 'compaction-auto', 'compaction-threshold', 'performance-usage'])
+      .toEqual(['task-complete-sound', 'compaction-auto', 'compaction-threshold'])
+    expect(b.runtime.slots.spec('conversation.chat.markdown.fence')).toMatchObject({ kind: 'hoc', scope: 'session' })
+    expect(b.runtime.slots.entries('conversation.chat.markdown.fence').map(row => [row.options.key, row.options.id]))
+      .toEqual([
+        ['math', '@deepseek-ai/dsh-client-ui-chat/fence/math'],
+        ['diff', '@deepseek-ai/dsh-client-ui-chat/fence/diff'],
+        ['patch', '@deepseek-ai/dsh-client-ui-chat/fence/diff'],
+      ])
     await b.runtime.dispose()
   })
 
@@ -214,7 +232,7 @@ describe('Chat apply wiring', () => {
     }
     const b = await bench()
     onTestFinished(() => b.runtime.dispose())
-    const row = b.runtime.slots.entries('settings.general.item')
+    const row = b.runtime.slots.entries('settings.general.group.display.item')
       .find(entry => entry.options.id === 'transcript-view')!
     const face = (row.inject as unknown as () => TranscriptViewRowInjected)()
 
@@ -232,7 +250,7 @@ describe('Chat apply wiring', () => {
   it('restores saved collapse timing when the Chat plugin remounts', async () => {
     const b = await bench()
     try {
-      const row = b.runtime.slots.entries('settings.general.item')
+      const row = b.runtime.slots.entries('settings.general.group.display.item')
         .find(entry => entry.options.id === 'transcript-view')!
       const face = row.inject!()
       const hooks = face.hooks as TranscriptViewRowInjected['hooks']
@@ -244,13 +262,16 @@ describe('Chat apply wiring', () => {
       b.chatSettings.publish({ status: 'ready', value: { linkOpening: 'sidebar', transcriptView: 'standard', performanceUsage: 'detailed', collapseTiming: 'next-input' }, revision: 1, writable: true })
       expect(hooks.transcriptView.getSnapshot()).toBe('standard')
       expect(hooks.collapseTiming.getSnapshot()).toBe('next-input')
+      expect(b.runtime.slots.entries('settings.general.group.display.item').map(entry => entry.options.id))
+        .toEqual(['transcript-view', 'performance-usage'])
+      // OpenHarness rows stay in the untitled General group.
       expect(b.runtime.slots.entries('settings.general.item').map(entry => entry.options.id))
-        .toEqual(['transcript-view', 'link-opening', 'task-complete-sound', 'composer-enter', 'compaction-auto', 'compaction-threshold', 'performance-usage'])
+        .toEqual(['task-complete-sound', 'compaction-auto', 'compaction-threshold'])
 
       await b.chat.dispose()
-      expect(b.runtime.slots.entries('settings.general.item').some(entry => entry.options.id === 'transcript-view')).toBe(false)
+      expect(b.runtime.slots.entries('settings.general.group.display.item').some(entry => entry.options.id === 'transcript-view')).toBe(false)
       await b.runtime.mount({ inject: [...injectChat], apply: applyChat })
-      const remountedRow = b.runtime.slots.entries('settings.general.item')
+      const remountedRow = b.runtime.slots.entries('settings.general.group.display.item')
         .find(entry => entry.options.id === 'transcript-view')!
       const remounted = remountedRow.inject!()
       const remountedHooks = remounted.hooks as TranscriptViewRowInjected['hooks']
@@ -258,8 +279,11 @@ describe('Chat apply wiring', () => {
       expect(remountedHooks.collapseTiming.getSnapshot()).toBe('next-input')
       expect(remountedHooks.transcriptView.getSnapshot()).toBe('standard')
       expect(b.chatSettings.set).toHaveBeenCalledExactlyOnceWith('collapseTiming', 'next-input')
+      expect(b.runtime.slots.entries('settings.general.group.display.item').map(entry => entry.options.id))
+        .toEqual(['transcript-view', 'performance-usage'])
+      // OpenHarness rows stay in the untitled General group.
       expect(b.runtime.slots.entries('settings.general.item').map(entry => entry.options.id))
-        .toEqual(['transcript-view', 'link-opening', 'task-complete-sound', 'composer-enter', 'compaction-auto', 'compaction-threshold', 'performance-usage'])
+        .toEqual(['task-complete-sound', 'compaction-auto', 'compaction-threshold'])
     } finally {
       await b.runtime.dispose()
     }
@@ -267,7 +291,7 @@ describe('Chat apply wiring', () => {
 
   it('shares the accepted performance preference with settings, composer, and turn tails', async () => {
     const b = await bench()
-    const row = b.runtime.slots.entries('settings.general.item').find(entry => entry.options.id === 'performance-usage')!
+    const row = b.runtime.slots.entries('settings.general.group.display.item').find(entry => entry.options.id === 'performance-usage')!
     const face = (row.inject as unknown as () => PerformanceUsageRowInjected)()
     expect(face.hooks.performanceUsage.getSnapshot()).toBe('detailed')
     face.setPerformanceUsage('compact')
@@ -297,6 +321,8 @@ describe('Chat apply wiring', () => {
   it('removes only Chat contributions when Chat unloads', async () => {
     const b = await bench()
     await b.chat.dispose()
+    expect(b.runtime.slots.spec('conversation.chat.markdown.fence')).toBeUndefined()
+    expect(b.runtime.slots.entries('conversation.chat.markdown.fence')).toHaveLength(0)
     expect(b.runtime.slots.entries('conversation.view')).toHaveLength(0)
     expect(b.runtime.slots.spec('conversation.chat.node')).toBeUndefined()
     expect(b.runtime.slots.entries('main').map(row => row.options.key)).toEqual(['conversation'])

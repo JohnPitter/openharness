@@ -8,7 +8,7 @@
  */
 
 import { attributionHeaders, LlmError, userAgent } from '@deepseek-ai/dsh-llm'
-import type { LlmAccountUsage, LlmAccountUsageWindow } from '@deepseek-ai/dsh-llm'
+import type { BuiltinLlmFailureCode, LlmAccountUsage, LlmAccountUsageWindow } from '@deepseek-ai/dsh-llm'
 
 /** Claude Code `/usage` — undocumented, same path the CLI slash-command hits. */
 export const CLAUDE_CODE_USAGE_URL = 'https://api.anthropic.com/api/oauth/usage'
@@ -97,7 +97,7 @@ function titleCase(value: string): string {
   return `${value.charAt(0).toUpperCase()}${value.slice(1).toLowerCase()}`
 }
 
-function httpErrorCode(status: number): string {
+function httpErrorCode(status: number): BuiltinLlmFailureCode {
   if (status === 401 || status === 403) return 'AUTH'
   if (status === 429) return 'RATE_LIMIT'
   return 'TRANSPORT'

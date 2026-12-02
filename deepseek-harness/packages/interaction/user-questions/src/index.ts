@@ -154,13 +154,12 @@ export class UserQuestionService extends TypertRemoteService {
         'human interaction requires the exact live calling agent when an agent is supplied',
         'CALLER_NOT_LIVE')
     }
-    if (!agents.roots().includes(agent)) throw delegatedCaller()
+    if (agent.session.header.origin === 'subagent') throw delegatedCaller()
   }
 
   /**
-   * Whether a supplied caller is delegated: a live child owned by another
-   * agent, or a continuable `origin: 'subagent'` root whose parent session is
-   * still live. Such a caller never waits on a human answerer.
+   * Whether a supplied caller is delegated: explicit subagent origin, which
+   * every managed child carries. Such a caller never waits on a human answerer.
    * @throws {UserQuestionError} `CALLER_NOT_LIVE` when the agent is not the registry's exact live instance.
    */
   private isDelegated(agent: Agent): boolean {
@@ -170,7 +169,7 @@ export class UserQuestionService extends TypertRemoteService {
         'human interaction requires the exact live calling agent when an agent is supplied',
         'CALLER_NOT_LIVE')
     }
-    return isDelegatedQuestionCaller(agents, agent)
+    return isDelegatedQuestionCaller(agent)
   }
 
   private continued(agent: Agent): readonly PendingUserQuestion[] {
@@ -181,11 +180,29 @@ export class UserQuestionService extends TypertRemoteService {
    * Answer a continued question. The reply is steered into the agent as a
    * user message whose source names the call; that message is also the
    * record that closes the question in the projection.
+   *
+   * The only call this method can answer is one the projection lists as
+   * `continued` on this Session, and it steers a user message into the running
+   * turn, so it speaks for the person the Session runs for. A LiveShare reader
+   * reaches it through the Session read role, which is safe only while an
+   * approval question cannot become `continued`: the projection tracks only
+   * calls made under the timed `ask_user_question` schema, and a call becomes
+   * `continued` only by returning the pending result a timed wait produces (or,
+   * for PTC, a pending dispatch) or by resume repair recording
+   * `TOOL_OUTCOME_UNKNOWN` for a call the process never finished. Plan review
+   * (`plan-review`) and the CUA approvals (`approval`) reach `ctx.userQuestions.ask`
+   * without a `wait` and without a `timeout`, so their result is a settled
+   * answer, an abort, or a failure, never a pending result, and they stay out
+   * of the projection. A future approval surface must keep asking without
+   * `wait`/`timeout`, or it must gain its own owner-only gate; giving it a timed
+   * form makes an approval answerable by a share viewer.
    * @param agent - Live root agent for the owning Session.
    * @param callId - Continued question identity.
    * @param answer - Complete structured answer batch, one item per question of the call.
-   * @returns Whether the question is still continued; an accepted reply stays
-   *   queued until the agent admits its user message.
+   * @returns Whether the question is still continued (`false` when this Session
+   *   lists no such continued call, or its composition carries no Session
+   *   projections); an accepted reply stays queued until the agent admits its
+   *   user message.
    * @throws {UserQuestionError} `BAD_ANSWER` when the batch does not name each
    *   question of the call exactly once, or `REPLY_QUEUED` when a reply is
    *   already waiting for admission.
@@ -193,6 +210,9 @@ export class UserQuestionService extends TypertRemoteService {
   @Remote
   answer(agent: Agent, callId: ToolCallId, answer: AskUserQuestionAnswer): boolean {
     this.assertLiveRoot(agent)
+    // The projection is the authorization: its `continued` entries are exactly the
+    // timed asks still answerable, and an approval ask never enters it. Reading the
+    // fold directly also keeps this method off any answerer a viewer could install.
     const question = this.continued(agent).find(item => item.callId === callId)
     if (question === undefined) return false
     const queued = this.queuedReplies.get(agent.session)
@@ -304,20 +324,21 @@ export class UserQuestionService extends TypertRemoteService {
    * Ask the scoped answerer waterfall and wait for the user's answer.
    *
    * When a caller supplies an agent, human interaction waits on a UI only for
-   * the exact live runtime root the human is answering. A delegated caller —
-   * a live child owned by another agent, or a continuable `origin: 'subagent'`
-   * agent whose parent session is still live — never waits: `ask()` selects
+   * the exact live instance of an ordinary Session. A delegated caller — an
+   * agent with explicit `origin: 'subagent'` — never waits: `ask()` selects
    * the recommended option label (else the first) and returns. Optionless
-   * batches still fail with `DELEGATED_CALLER`. Durable lineage alone does not
-   * decide: a lineage-bearing session resumed as a new runtime root with no
-   * live parent may ask normally.
+   * batches still fail with `DELEGATED_CALLER`. Historical ordinary forks may
+   * retain parent metadata and still ask normally.
    *
    * @param request Questions, owner agent, and abort signal.
    * @returns The answer chosen by the human, or the auto-selected delegated options.
    * @throws {UserQuestionError} code `ASK_ABORTED` when the supplied signal
    *   is already or becomes aborted, `CALLER_NOT_LIVE` when a supplied agent
-   *   is not the registry's exact live instance, or `DELEGATED_CALLER` when
-   *   a delegated caller has no selectable options.
+   *   is not the registry's exact live instance, `DELEGATED_CALLER` when
+   *   a delegated caller has no selectable options, or `PROVIDER_ERROR`, keeping the
+   *   original message, when an answerer fails with a value that is not a
+   *   `HarnessError`; a coded `HarnessError` from an answerer keeps its `name`
+   *   and `code`.
    */
   async ask(request: AskUserQuestionRequest): Promise<AskUserQuestionAnswer> {
     if (request.signal?.aborted) {
@@ -392,7 +413,9 @@ export class UserQuestionService extends TypertRemoteService {
       if (request.signal?.aborted) {
         throw abortedQuestion(error)
       }
-      throw restored
+      if (restored instanceof HarnessError) throw restored
+      const message = error instanceof Error ? error.message : 'the user-questions answerer failed before the user answered'
+      throw new UserQuestionError(message, 'PROVIDER_ERROR', { cause: error })
     }
   }
 }

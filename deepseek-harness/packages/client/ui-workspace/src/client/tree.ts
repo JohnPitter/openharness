@@ -6,16 +6,24 @@
 import {
   type SessionListState, type SessionSearchResultItem, type SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
+import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {
   SessionStatusSnapshot,
-} from '@deepseek-ai/dsh-client-ui-session/client'
+} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { TextSearchIndex, type SearchKeys } from '@deepseek-ai/dsh-util-text-search'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { workspaceTitleOf } from '@deepseek-ai/dsh-util-workspace-path'
 
 /** Group key for Sessions outside every Workspace. */
 export const UNGROUPED_KEY = ''
+
+/**
+ * Expansion key of the trailing Archived section that lists archived
+ * Workspaces; the section starts collapsed until the user opens it.
+ */
+export const ARCHIVED_WORKSPACES_KEY = '__archived_workspaces__'
 
 /**
  * Resolve the Workspace browser group that owns one Session.
@@ -35,9 +43,22 @@ export function owningGroupKey(
 export type SessionPendingInteractionStatus = 'approval' | 'plan-review' | 'question'
 type SessionStatuses = SessionStatusSnapshot
 
-function mainSessionId(list: SessionListState): SessionId | undefined {
-  return Object.values(list.byId)
-    .find(session => (session.retainedBy.mainView ?? 0) > 0)?.id
+/**
+ * Resolve the browser row that represents the main view's Session.
+ * @param list - sessions list snapshot; `mainView` retention marks the viewed Session.
+ * @returns the viewed Session, or, for a subagent or side Session, the first ancestor of neither origin reached
+ *   through `list`; a missing parent or a lineage cycle stops at the last such Session reached.
+ */
+export function currentRowSessionId(list: SessionListState): SessionId | undefined {
+  let session = Object.values(list.byId).find(row => (row.retainedBy.mainView ?? 0) > 0)
+  const seen = new Set<SessionId>()
+  while ((session?.origin === 'subagent' || session?.origin === 'side') && session.parentId !== undefined && !seen.has(session.id)) {
+    seen.add(session.id)
+    const parent: SessionSummary | undefined = list.byId[session.parentId]
+    if (parent === undefined) break
+    session = parent
+  }
+  return session?.id
 }
 
 /** One top-level session row in a group or the flat list. */
@@ -52,14 +73,16 @@ export interface SessionNode {
   running: boolean
   /** Running direct children in the loaded subagent catalog. */
   runningSubagentCount: number
-  /** Finished running while not selected and not yet opened (the green "done" reminder dot). */
+  /** Host-confirmed unread completion or explicit unread mark. */
   completed: boolean
+  /** Latest unread completion ended with an execution error. */
+  failed: boolean
   /** In the registry-global pin set: leads its section, reorderable only among pinned rows. */
   pinned: boolean
   /** In the registry-global archive set: shown grayed in place and not openable. */
   archived: boolean
   updatedAt: number
-  /** Session working directory; absent when the Host reports none or an empty path. */
+  /** Workspace root the Session works in; absent when the Host reports none or an empty path. */
   cwd?: string
 }
 
@@ -83,6 +106,8 @@ export interface GroupNode {
   containsCurrent: boolean
   /** Visible session rows (empty while the group is folded). */
   sessions: readonly SessionNode[]
+  /** An archived Workspace listed in the trailing Archived section: no create, no drag. */
+  archived?: boolean
 }
 
 /** One flat search row combining list metadata with an optional content match. */
@@ -95,8 +120,10 @@ export interface SearchResultNode {
   running: boolean
   /** Running direct children in the loaded subagent catalog. */
   runningSubagentCount: number
-  /** Finished running while not selected and not yet opened (the green "done" reminder dot). */
+  /** Host-confirmed unread completion or explicit unread mark. */
   completed: boolean
+  /** Latest unread completion ended with an execution error. */
+  failed: boolean
   /** In the registry-global archive set: shown grayed and not openable. */
   archived: boolean
   snippet?: string
@@ -222,7 +249,8 @@ export type ArchivedFilter = 'default' | 'show' | 'only'
 
 /**
  * Ordinary sessions are visible; among blank sessions, only the current one
- * is visible. Subagent children use their parent header catalog; archived
+ * is visible. Subagent children use their parent header catalog, and side
+ * conversations open from their source Session's right Sidebar; archived
  * sessions follow the archived filter, while their accounting slots remain
  * either way so unarchiving restores position.
  */
@@ -232,7 +260,7 @@ function sessionVisible(
   archived: ReadonlySet<SessionId>,
   archivedFilter: ArchivedFilter,
 ): boolean {
-  if (session.origin === 'subagent') return false
+  if (session.origin === 'subagent' || session.origin === 'side') return false
   if (session.blank && session.id !== current) return false
   switch (archivedFilter) {
     case 'default':
@@ -255,6 +283,12 @@ export interface SessionRowState {
   archivedSessionIds: readonly SessionId[]
   /** Archived-row visibility choice applied to lists and search alike. */
   archivedFilter: ArchivedFilter
+  /**
+   * Archived Workspaces: left out of the grouped list whatever the archived
+   * filter (their Sessions stay accounted, so none falls into Ungrouped) and
+   * listed by {@link deriveArchivedWorkspaceGroups} instead.
+   */
+  archivedWorkspaceIds?: readonly WorkspaceId[]
 }
 
 /**
@@ -328,11 +362,16 @@ function groupByWorkspace(
   archived: ReadonlySet<SessionId>,
   archivedFilter: ArchivedFilter,
   ungroupedOrder: readonly string[] | undefined,
+  archivedWorkspaces: ReadonlySet<WorkspaceId>,
 ): Group[] {
-  const current = mainSessionId(list)
+  const current = currentRowSessionId(list)
   const groups: Group[] = []
   const accounted = new Set<SessionId>()
   for (const workspace of workspaces) {
+    if (archivedWorkspaces.has(workspace.workspaceId)) {
+      for (const id of workspace.sessionIds) accounted.add(id)
+      continue
+    }
     const members: SessionSummary[] = []
     for (const id of workspace.sessionIds) {
       const summary = list.byId[id]
@@ -394,6 +433,8 @@ function sessionNode(
 ): SessionNode {
   const status = statuses.get(s.id)
   const pendingInteraction = visiblePendingKind(status?.pendingInteraction?.kind)
+  // Rows show the checkout the Session works in; grouping stays with the header's original project.
+  const root = selectSessionDirectory(list, s.id)
   return {
     id: s.id,
     title: sessionTitle(s),
@@ -401,10 +442,11 @@ function sessionNode(
     running: status?.running ?? s.running,
     runningSubagentCount: runningChildCount(list, s.id, statuses),
     completed: status?.completionUnread === true,
+    failed: status?.completionFailed === true,
     pinned: !archived.has(s.id) && pinned.has(s.id),
     archived: archived.has(s.id),
     updatedAt: s.updatedAt,
-    ...(s.cwd === undefined || s.cwd === '' ? {} : { cwd: s.cwd }),
+    ...(root === undefined || root === '' ? {} : { cwd: root }),
     ...(pendingInteraction === undefined ? {} : { pendingInteraction }),
   }
 }
@@ -435,12 +477,15 @@ export function deriveGroups(
   const archived = new Set(rowState.archivedSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
   const expandedGroups = new Set(view.expandedGroups)
-  const current = mainSessionId(list)
+  const current = currentRowSessionId(list)
   const currentGroup = current === undefined
     ? undefined
     : owningGroupKey(workspaces, current)
   const groups: GroupNode[] = []
-  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder)) {
+  const archivedWorkspaces = new Set(rowState.archivedWorkspaceIds)
+  for (const g of groupByWorkspace(
+    list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder, archivedWorkspaces,
+  )) {
     const expanded = expandedGroups.has(g.key)
     groups.push({
       key: g.key,
@@ -458,6 +503,54 @@ export function deriveGroups(
     })
   }
   return groups
+}
+
+/**
+ * Derive the trailing Archived section's groups: one per archived Workspace,
+ * in the caller's Workspace order. Every member a grouped list would show
+ * under the `show` filter appears, so the Sessions the Workspace archive moved
+ * (and those archived before it) stay findable under their Workspace.
+ * @param list - sessions list snapshot.
+ * @param workspaces - every Workspace with caller-projected Session order.
+ * @param rowState - registry-global pin, archive, and archived Workspace sets.
+ * @param statuses - unified UI status by Session.
+ * @param view - local expansion arrays; archived groups start folded like any group.
+ * @returns archived Workspace groups, marked `archived`.
+ */
+export function deriveArchivedWorkspaceGroups(
+  list: SessionListState,
+  workspaces: readonly WorkspaceView[],
+  rowState: SessionRowState,
+  statuses: SessionStatuses,
+  view: TreeView,
+): GroupNode[] {
+  const archivedWorkspaces = new Set(rowState.archivedWorkspaceIds)
+  if (archivedWorkspaces.size === 0) return []
+  const archived = new Set(rowState.archivedSessionIds)
+  const pinned = new Set(rowState.pinnedSessionIds)
+  const expandedGroups = new Set(view.expandedGroups)
+  const current = currentRowSessionId(list)
+  return workspaces.filter(workspace => archivedWorkspaces.has(workspace.workspaceId)).map((workspace) => {
+    const members = workspace.sessionIds.flatMap((id) => {
+      const summary = list.byId[id]
+      return summary !== undefined && sessionVisible(summary, current, archived, 'show') ? [summary] : []
+    })
+    const expanded = expandedGroups.has(workspace.workspaceId)
+    return {
+      key: workspace.workspaceId,
+      workspaceId: workspace.workspaceId,
+      cwd: workspace.path,
+      createdAt: Date.parse(workspace.createdAt),
+      label: workspace.title,
+      sessionCount: members.length,
+      expanded,
+      containsCurrent: false,
+      sessions: expanded
+        ? sectionMembers(members, pinned, archived).map(session => sessionNode(session, list, statuses, pinned, archived))
+        : [],
+      archived: true,
+    }
+  })
 }
 
 /**
@@ -482,7 +575,7 @@ export function visibleSessionIds(
   archivedFilter: ArchivedFilter,
 ): SessionId[] {
   const archived = new Set(archivedSessionIds)
-  const current = mainSessionId(list)
+  const current = currentRowSessionId(list)
   return list.ids.filter((id) => {
     const s = list.byId[id]
     return s !== undefined && sessionVisible(s, current, archived, archivedFilter)
@@ -506,7 +599,7 @@ export function deriveFlat(
 ): SessionNode[] {
   const archived = new Set(rowState.archivedSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
-  const current = mainSessionId(list)
+  const current = currentRowSessionId(list)
   const members = sessionIds.flatMap((id) => {
     const session = list.byId[id]
     return session !== undefined && sessionVisible(session, current, archived, rowState.archivedFilter)
@@ -517,10 +610,52 @@ export function deriveFlat(
     .map(session => sessionNode(session, list, statuses, pinned, archived))
 }
 
+/** Display label of each Session's Workspace: its first Workspace's title, else its cwd label. */
+function workspaceLabels(workspaces: readonly WorkspaceView[]): (summary: SessionSummary) => string {
+  const workspaceBySession = new Map<SessionId, string>()
+  for (const workspace of workspaces) {
+    for (const sessionId of workspace.sessionIds) {
+      if (!workspaceBySession.has(sessionId)) workspaceBySession.set(sessionId, workspace.title)
+    }
+  }
+  return summary => workspaceBySession.get(summary.id) ?? workspaceLabel(summary.cwd)
+}
+
 /**
- * Merge immediate title/Workspace/Session id substring matches with ranked Host content
- * matches. Local rows lead newest-first, content-only rows retain backend
- * order, and duplicate sessions receive the backend snippet in place.
+ * Search index over the Sessions sidebar search can show, newest first: title
+ * and Workspace match fuzzily, the Session id as a substring. Blank placeholders
+ * are left out because their canonical title displays localized.
+ * @param list - session metadata authority.
+ * @param workspaces - Workspace membership and display labels.
+ * @param archivedSessionIds - registry-global archive set (members match per the archived filter).
+ * @param archivedFilter - archived-row visibility choice; search follows it.
+ * @param previous - the index of an earlier list; its prepared titles, labels, and ids are reused.
+ * @returns the index {@link deriveSearchResults} searches.
+ */
+export function sessionSearchIndex(
+  list: SessionListState,
+  workspaces: readonly WorkspaceView[],
+  archivedSessionIds: readonly SessionId[],
+  archivedFilter: ArchivedFilter,
+  previous?: TextSearchIndex<SessionSummary>,
+): TextSearchIndex<SessionSummary> {
+  const archived = new Set(archivedSessionIds)
+  const current = currentRowSessionId(list)
+  const labelOf = workspaceLabels(workspaces)
+  const visible = list.ids.filter((id) => {
+    const summary = list.byId[id]
+    return summary !== undefined && !summary.blank && sessionVisible(summary, current, archived, archivedFilter)
+  })
+  const sessions = orderByRecency(visible, list.byId).map(id => list.byId[id] as SessionSummary)
+  const keys = (summary: SessionSummary): SearchKeys => ({ fuzzy: [sessionTitle(summary), labelOf(summary)], substring: [summary.id] })
+  return previous === undefined ? new TextSearchIndex(sessions, keys) : previous.update(sessions, keys)
+}
+
+/**
+ * Merge immediate title/Workspace/Session id fuzzy matches with ranked Host content
+ * matches. Local rows lead best match first, newest first among equal matches;
+ * content-only rows retain backend order, and duplicate sessions receive the
+ * backend snippet in place.
  * @param list - session metadata authority.
  * @param workspaces - Workspace membership and display labels.
  * @param query - caller text; surrounding whitespace is ignored.
@@ -529,6 +664,7 @@ export function deriveFlat(
  * @param statuses - unified UI status by Session.
  * @param content - ranked Host content-search page.
  * @param limit - protocol-owned maximum merged row count.
+ * @param index - {@link sessionSearchIndex} of the same list, Workspaces, and archive choice.
  * @returns bounded deduplicated flat rows and a refine-query hint bit.
  */
 export function deriveSearchResults(
@@ -540,42 +676,18 @@ export function deriveSearchResults(
   statuses: SessionStatuses,
   content: { items: readonly SessionSearchResultItem[]; hasMore: boolean },
   limit: number,
+  index: TextSearchIndex<SessionSummary>,
 ): SearchResultSet {
-  const q = query.trim().toLowerCase()
-  if (q === '') return { items: [], hasMore: false }
+  if (query.trim() === '') return { items: [], hasMore: false }
   const archived = new Set(archivedSessionIds)
-  const current = mainSessionId(list)
-
-  const workspaceBySession = new Map<SessionId, string>()
-  for (const workspace of workspaces) {
-    for (const sessionId of workspace.sessionIds) {
-      if (!workspaceBySession.has(sessionId)) workspaceBySession.set(sessionId, workspace.title)
-    }
-  }
-  const labelOf = (summary: SessionSummary): string =>
-    workspaceBySession.get(summary.id) ?? workspaceLabel(summary.cwd)
+  const current = currentRowSessionId(list)
+  const labelOf = workspaceLabels(workspaces)
   const contentBySession = new Map<SessionId, SessionSearchResultItem>()
   for (const item of content.items) {
     if (!contentBySession.has(item.sessionId)) contentBySession.set(item.sessionId, item)
   }
 
-  const local: SessionSummary[] = []
-  for (const id of list.ids) {
-    const summary = list.byId[id]
-    // Blank placeholders never match a query (their canonical title displays
-    // localized, so matching it would tie search to one language).
-    if (summary === undefined || summary.blank || !sessionVisible(summary, current, archived, archivedFilter)) continue
-    if (
-      sessionTitle(summary).toLowerCase().includes(q)
-      || labelOf(summary).toLowerCase().includes(q)
-      || summary.id.toLowerCase().includes(q)
-    ) {
-      local.push(summary)
-    }
-  }
-  const localById = new Map(local.map(summary => [summary.id, summary]))
-  const orderedLocal = orderByRecency(local.map(summary => summary.id), list.byId)
-    .map(id => localById.get(id) as SessionSummary)
+  const orderedLocal = index.search(query)
 
   const ordered: SessionSummary[] = []
   const included = new Set<SessionId>()
@@ -605,6 +717,7 @@ export function deriveSearchResults(
           ? {}
           : { pendingInteraction }),
         completed: status?.completionUnread === true,
+        failed: status?.completionFailed === true,
         archived: archived.has(summary.id),
         ...match === undefined ? {} : { snippet: match.snippet },
       }

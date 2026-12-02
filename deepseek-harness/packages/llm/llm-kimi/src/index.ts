@@ -16,9 +16,10 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-settings'
 import z from '@deepseek-ai/schemastery'
 import { isVolatile } from '@deepseek-ai/cosmokit'
-import { assertUsableApiKey, LlmError, resolveRetryPolicy, RetryPolicySchema } from '@deepseek-ai/dsh-llm'
+import { INVALID_CREDENTIAL_CODE, LlmError, resolveRetryPolicy, RetryPolicySchema } from '@deepseek-ai/dsh-llm'
 import type { RetryPolicyConfig } from '@deepseek-ai/dsh-llm'
-import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { credentialRef, normalizeApiKey } from '@deepseek-ai/dsh-credentials'
+import type { ApiKeyRejection } from '@deepseek-ai/dsh-credentials'
 import { launchEnvironmentOf, type LaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
@@ -250,6 +251,18 @@ export function apply(ctx: Context, config: Config): void {
   }
   options()
 
+  // Accept one supplied key or refuse it; the key never enters the text (mirrors llm-pi-ai).
+  const usableApiKey = (raw: string, ref: string): string => {
+    const checked = normalizeApiKey(raw)
+    if (checked.ok) return checked.value
+    const defect: Record<ApiKeyRejection, string> = {
+      empty: `is blank; set ${ref} to the raw key (the web Models page writes it) or export it in the launching environment`,
+      illegalCharacters: 'contains characters no HTTP header can carry;'
+        + ` set ${ref} to the raw key alone (the web Models page writes it)`,
+    }
+    throw new LlmError(`llm-kimi: the API key resolved from ${ref} ${defect[checked.reason]}`, INVALID_CREDENTIAL_CODE)
+  }
+
   const resolveApiKey = async (connection: ResolvedKimiOptions): Promise<string> => {
     // Every credential fact comes from the caller's snapshot, so a rejected
     // settings generation cannot leak its key onto the previous endpoint.
@@ -257,13 +270,13 @@ export function apply(ctx: Context, config: Config): void {
     const credentials = ctx.get('credentials')
     if (credentials !== undefined) {
       const hit = await credentials.resolve(ref)
-      if (hit !== undefined) return assertUsableApiKey(hit.value, 'llm-kimi', ref)
+      if (hit !== undefined) return usableApiKey(hit.value, ref)
     } else {
       // Without the seam there is no managed store to rank against, so the
       // environment is the whole credential plane.
       const ambient = launchEnvironmentOf(ctx).get(ref)
       if (ambient !== undefined && ambient.value.length > 0) {
-        return assertUsableApiKey(ambient.value, 'llm-kimi', ref)
+        return usableApiKey(ambient.value, ref)
       }
     }
     throw new LlmError(

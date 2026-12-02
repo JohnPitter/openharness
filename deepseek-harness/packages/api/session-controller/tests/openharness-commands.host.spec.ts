@@ -27,7 +27,7 @@ async function harness(options: { status?: 'idle' | 'running'; stored?: SessionH
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(TypertRegistry)
-  installSessionReadTestServices(ctx)
+  await installSessionReadTestServices(ctx)
   const session = ctx.sessions.create(SessionId('oh-session'), { meta: { cwd: '/workspace' } })
   const followupCommitted = vi.fn()
   const followup = vi.fn()

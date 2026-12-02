@@ -19,15 +19,19 @@ export class WorkspaceCreateError extends Error {
 
 /**
  * Archive failed on the Host. `rpcError.code` distinguishes the active-session
- * refusal (`workspace/session-active`, whose details name what still runs)
- * from a missing session or a carrier fault.
+ * refusal (`workspace/session-active`, whose details name what still runs),
+ * the Workspace archive's active-member refusal (`workspace/workspace-active`,
+ * whose details name each active Session), and a missing target or a carrier fault.
  */
 export class WorkspaceArchiveError extends Error {
   override readonly name = 'WorkspaceArchiveError'
 
-  /** @param rpcError - Host business or folded carrier failure. */
-  constructor(readonly rpcError: RemoteFailure) {
-    super(`workspace session archive failed: ${rpcError.code}: ${rpcError.message}`)
+  /**
+   * @param rpcError - Host business or folded carrier failure.
+   * @param subject - what was archived; the Session archive keeps its established wording.
+   */
+  constructor(readonly rpcError: RemoteFailure, subject: 'session' | 'workspace' = 'session') {
+    super(`workspace ${subject === 'session' ? 'session archive' : 'archive'} failed: ${rpcError.code}: ${rpcError.message}`)
   }
 }
 
@@ -90,6 +94,19 @@ export interface IWorkspaces {
    * @param sessionId - Session to unarchive.
    */
   unarchiveSession(sessionId: SessionId): Promise<void>
+  /**
+   * Archive a Workspace with its member Sessions; it leaves the active list.
+   * @param workspaceId - Workspace to archive.
+   * @param options - `stopActivity` asks the Host to stop member Sessions' running work instead of refusing.
+   * @throws {WorkspaceArchiveError} when the Host refuses; without `stopActivity` running member work fails as
+   *   `workspace/workspace-active`, its details naming each active Session's activity.
+   */
+  archiveWorkspace(workspaceId: WorkspaceId, options?: { readonly stopActivity?: boolean }): Promise<void>
+  /**
+   * Unarchive a Workspace and the Sessions its archive moved; Sessions archived on their own stay archived.
+   * @param workspaceId - Workspace to unarchive.
+   */
+  unarchiveWorkspace(workspaceId: WorkspaceId): Promise<void>
   /**
    * Pin a Session ahead of unpinned Sessions on Workspace grouping surfaces.
    * @param sessionId - Session to pin.
@@ -163,6 +180,16 @@ export class WorkspaceController extends Service implements IWorkspaces {
   async unarchiveSession(sessionId: SessionId): Promise<void> {
     const result = await this.model.unarchiveSession(sessionId)
     if (!result.ok) throw commandError('session unarchive', result.error)
+  }
+
+  async archiveWorkspace(workspaceId: WorkspaceId, options: { readonly stopActivity?: boolean } = {}): Promise<void> {
+    const result = await this.model.archiveWorkspace(workspaceId, options)
+    if (!result.ok) throw new WorkspaceArchiveError(result.error, 'workspace')
+  }
+
+  async unarchiveWorkspace(workspaceId: WorkspaceId): Promise<void> {
+    const result = await this.model.unarchiveWorkspace(workspaceId)
+    if (!result.ok) throw commandError('unarchive', result.error)
   }
 
   async pinSession(sessionId: SessionId): Promise<void> {

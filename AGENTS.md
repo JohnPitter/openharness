@@ -5,13 +5,110 @@ App desktop (Wails v2) que empacota o **DeepSeek Harness** original (TypeScript,
 (node.exe embutido + árvore de runtime buildada) e a UI web oficial
 (`apps/web`) é exibida num iframe dentro do shell.
 
-**Base upstream:** `dsh-v0.2.2-rc.1` (github.com/deepseek-ai/deepseek-harness).
+**Base upstream:** `dsh-v0.2.3-alpha.3` (github.com/deepseek-ai/deepseek-harness).
 O fork foi rebaseado do `dsh-v0.1.1-rc.2` por merge 3-way: os recursos do
 OpenHarness vivem por cima da arquitetura 0.2 (ApiProxy → `packages/api/*`
 controllers, `client/runtime` → `client/connection`/`store`/`ui-session`,
 `ui-conversation` dividido com `ui-chat`, `agent-presets` →
-`agent-preset` + `agent-preset-registry`, sem `invariant.ts`). Para o próximo
-upgrade, repita o merge 3-way com base = tag upstream atual do fork.
+`agent-preset` + `agent-preset-registry`, sem `invariant.ts`). Depois subiu de
+`rc.1` para `rc.5` e de `rc.5` para `0.2.3-alpha.3` do mesmo jeito (commit sintético com o `deepseek-harness/`
+puro de cada tag; `pnpm-lock.yaml` e `snapshots/web/**/*.jsonl` vêm do
+upstream e o lock é regenerado pelo install). Para o próximo upgrade, repita o
+merge 3-way com base = tag upstream atual do fork.
+
+O que o `rc.5` mudou e o fork teve de acompanhar:
+
+- Códigos de `LlmError` viraram um conjunto fechado (`LLM_FAILURE_CODES` em
+  `packages/llm/llm/src/error.ts`); os códigos próprios do fork
+  (`COMPACTION_TIMEOUT`, `INVALID_USAGE`, `PROTOCOL`, `PROVIDER_ERROR`,
+  `UNSUPPORTED`) estão registrados lá.
+- O `AgentRegistry` não tem mais dono/`roots()`: a linhagem de subagente vive
+  no `dsh-subagent`. Pergunta delegada (auto-resposta) e a cerca de
+  apagar/encaminhar sessão usam `origin: 'subagent'`.
+- `dsh-web` sem provedor fixo escolhe busca DeepSeek por rota do modelo; o
+  fork mantém `searchProvider: duckduckgo` fixo na composição.
+- Novos no upstream e desligados aqui: `ui-account-notifications` (cartões da
+  conta DeepSeek) e o quadro da baleia na home (`conversation.hero.frame`,
+  não registrado pelo `ui-brand-official`). O Standard carrega também a skill
+  `dsh-doc` do upstream (`dsh-agent-preset/skills`) ao lado do J-Space.
+- Presets: `tool-document` (ex-`tool-office`; Standard, PTC, Workflow) e
+  `interrupt: false` no `tool-subagent-control`; o planejador Workflow também
+  não vê `wait_agent` nem `document_*`.
+
+O que o `0.2.3-alpha.3` mudou e o fork teve de acompanhar:
+
+- Código movido: validação de envelope de sessão em `core/session/src/validation.ts`
+  e erros em `fork-error.ts` (o `session/revision` e o `SessionRevisionError`
+  do fork vivem lá); metadados da lista em `session-query/src/list-metadata.ts`;
+  engine do store em `client/store/src/client/index.ts` (persistência
+  `transient` + merge do fork); tipos de preset em `agent-preset-registry/src/types.ts`.
+- `ui-slots` / `ui-primitives` / `ui-dockkit` só por `/client` (o
+  `verify-client-packages` recusa a raiz).
+- Compactação automática usa o nó `compaction-progress` do upstream; a barra de
+  progresso do fork aparece no estado `running` (`startedAt`). A compactação por
+  troca de modelo foi para `agent/pre-step` e continua respeitando `compactionAuto`.
+- Configurações → Geral virou grupos (`settings.general.group.*`); as linhas do
+  fork (som, compactação) ficam no grupo sem título `settings.general.item`.
+- `ModelSelect`: painéis viraram objetos (`{ kind }`); o J-space é `{ kind: 'jspace' }`.
+  O slot `conversation.input.meterCenter` entra em `inputBarChildren`.
+- Orientação de ferramenta (`text` + `retirement`): o fork mantém o texto
+  condicional à ferramenta visível; o aviso de delegação do Workflow
+  (`foregroundWait: never`) está no `guidance` do `tool-subagent`.
+- Novo no upstream e desligado aqui: `remote-connection` (login por QR / link
+  com token / pareamento) — o shell tem o próprio Remote. Também desligados
+  (`disabled: true` em `bundle/web-app/cordis.patch.yml`): os seis cartões de
+  ação/recomendação (`action-cards`, `client-ui-action-cards`,
+  `creation-recommendations`, `client-ui-creation-recommendations`,
+  `plugin-recommendations`, `client-ui-plugin-recommendations`) — anunciam ao
+  modelo os conectores `@deepseek-ai` (Feishu, WeCom, DingTalk, Tencent, Notion,
+  Linear), instalam do npm num clique, têm marca do upstream e o clique grava
+  `action-cards/decision`, que o 0.2.2 não lê — e `mcp-account` (texto "DSH").
+  Para ligar, tire o `disabled: true` das linhas (os seis juntos). Ligados (sem
+  contato com a DeepSeek nem marca visível): `deepseek-auth` (serviço, sem UI;
+  só resolve requests da rota DeepSeek), `cli-account` e `ui-connector-account`
+  (inertes até um plugin registrar uma conta), `ui-session-panel`.
+- O índice `/` do dsh web agora passa pela cerca Host/Origin, que recusa
+  `Sec-Fetch-Site: cross-site`. O iframe do shell (`wails.localhost` →
+  `127.0.0.1`) e um link do Remote aberto de outro site são navegações
+  cross-site: o `harnessproxy` reescreve esse marcador só em navegação
+  GET/HEAD (`normaliseFetchSite`); fetch, POST e WebSocket cross-site continuam
+  recusados. `node scripts/live-proxy-check.mjs` roda os `TestLive*` contra o
+  `dsh-runtime/` staged.
+- Removido no upstream: `ui-settings-plugin-inventory` (Plugins → contagem por
+  grupo e "Ver no preset" do fork saíram junto). Também saíram a ferramenta
+  `working_directory` e o parâmetro `cwd` do `subagent` (eram do próprio
+  upstream desde o rc.1; `ed30d274f1` tirou porque só operações do Host movem o
+  workspace — o diretório do modelo movia a fronteira de escrita junto; repor
+  brigaria com o modelo `workspace-root` e cada troca gravaria
+  `workspace-root/change`), e o `className` do `conversation.hero.brand.mark`; o
+  corpo do checkpoint de compactação abre no Sidebar (o corpo do marco usa
+  `.milestoneBody` em `ui-chat/MessageItem.module.css`).
+- Pontos de toque novos do fork: op `cut` no codec do
+  `session-persistence-sqlite` (o `session/revision`); o SQLite mantém a recusa
+  de `delete` (o produto compõe JSONL; o contrato pula com `deletes: false`);
+  `ui-model-selection/tsconfig.client.json` só inclui `src/client` +
+  `jspace-settings.ts` (o `src/index.ts` host vazava tipos de `SessionStore`);
+  `llm-kimi` valida a chave localmente (`normalizeApiKey` veio para
+  `dsh-credentials`; `assertUsableApiKey` saiu do `dsh-llm`); a compactação
+  dimensiona o trecho do summarizer pela janela da rota que respondeu quando
+  ela difere da rota registrada (`summarySpanBudget` em `compaction-basic`).
+- Testes do upstream que dependem do que o fork desliga (conta DeepSeek em
+  Settings, `danger-full-access` com aprovação `never`) foram ajustados ao
+  comportamento do fork; o `danger-full-access` daqui aprova sozinho (`always`).
+- Sessões: o formato continua v4 e o a3 não reescreve nada só por listar/ler
+  (testado numa cópia do dsh-home: hashes iguais). Voltar para um exe 0.2.2
+  é **só de ida para sessões que delegaram**: o a3 grava `subagent/catalog`
+  com `version: 3` (campo `name` novo) a cada subagente iniciado (Standard ou
+  Workflow) e o 0.2.2 só aceita 0–2 — a sessão-pai fica "stored log is
+  corrupt: subagent/catalog requires a supported versioned catalog fact"; os
+  filhos abrem. Testado no Windows com turnos reais (provedor mock) e o runtime
+  0.2.2 numa cópia do home. Em uso comum o a3 **não** grava
+  `workspace-root/change`, `action-cards/decision` nem `team/mode` (contagem 0);
+  se gravar (mover diretório/worktree pelo Host), o 0.2.2 recusa a sessão
+  também. Lista, settings, OAuth e sessões sem subagente abrem no 0.2.2.
+- Sessões antigas em formato v0 com `milestone/write` não abrem (a migração
+  v0 recusa tipo histórico desconhecido) — já acontece no 0.2.2 instalado; o a3
+  não muda isso.
 
 ## Arquitetura
 
@@ -155,6 +252,20 @@ e entram por **Adicionar provedor** — mesmos modelos, cobrança pay-per-token.
 Composição em `packages/bundle/base/cordis.patch.yml` (`llm-pi-ai.config.providers`).
 `catalog:` herda a tabela de modelos de outro vendor (Claude Code herda `anthropic`).
 
+**pi-ai 1.7.0** (`@earendil-works/pi-ai`, patch local
+`patches/@earendil-works__pi-ai@1.7.0.patch` — só a parte do thought-signature
+Gemini; o streaming incremental de argumentos agora é nativo). A tabela de
+modelos vem do pacote: o 1.7.0 traz `claude-fable-5-2` (Claude Code via
+`anthropic`) e `gpt-6.1-terra` / `gpt-6.2-astra` / `gpt-6.2-sol` no Codex, e
+**tira `gpt-5.5` e `gpt-5.3-codex-spark` do Codex**. Num bump, confira as
+tabelas `openai-codex`/`anthropic` de `dist/models.generated.js` do pacote velho
+e do novo, os gates de compat (`catalog.ts`) e `provider-data.generated.ts`.
+Settings → Models: rota de catálogo **sem lista própria** mostra o catálogo
+como linhas só-leitura; rota com **lista adotada** (gravada no settings) é
+avisada de quantos modelos do catálogo faltam, com botão explícito para
+acrescentá-los — o config gravado nunca é reescrito sozinho, então quem adotou
+uma lista no 1.3.0 só vê os modelos novos depois de clicar.
+
 | UI | rota pi-ai | chave | o que é |
 |--------|-------------|-------|---------|
 | Claude Code | `claude-code` | `CLAUDE_CODE_OAUTH_TOKEN` | Plano Pro/Max (`claude setup-token`, `sk-ant-oat…`) |
@@ -207,7 +318,10 @@ em `tsdown.config.ts` + stub `scripts/tsdown-root-stub.js` contorna isso.
 `build:lib:host` agora é `tsx scripts/compile-referenced-projects.ts host-libraries`
 (gera os artefatos Typert de `ctx.remote.*` antes do tsc; sem eles o typecheck
 client acusa `ClientRemote` sem propriedades). As rotas OAuth (`/dsh-llm-*/oauth`)
-passam pela cerca `connection.requestRejection` (Host/Origin + cookie do dsh web). Rodar `pnpm run build` completo só
+registram com `auth: 'required'`: o `webServer` roda a cerca Host/Origin + cookie
+do dsh web (`webserver/authorize` do `client-connection`) antes do handler, e o
+handler só aceita peer `owner` (o a3 removeu `connection.requestRejection`; a
+chamada antiga virava HTTP 400 e o card perdia o Sign in). Rodar `pnpm run build` completo só
 quando libs host mudarem. O staging `dsh-runtime/` é uma cópia independente:
 depois de rebuildar, sincronize cada `lib/` do workspace para
 `dsh-runtime/node_modules/@deepseek-ai/<pkg>/lib` e recopie `apps/web/dist`
@@ -274,6 +388,46 @@ go vet ./...  # lint
   montado pelos presets lê dele o que o próprio Config não fixa) ainda
   resume; overflow e `/compact` limitam o intervalo para o summarizer caber.
   A unidade vem do adapter (`metering`), não do nome do provedor.
+- **Arquivar espaço de trabalho:** menu da linha do workspace (Renomear /
+  Mostrar na pasta / Arquivar espaço de trabalho / Excluir). Arquivar arquiva
+  todas as sessões dele e grava quais moveu (`archivedWorkspaces` no estado do
+  domínio `workspace`, em `storages/workspace.json`; campo zod aditivo, padrão
+  `[]`). Trabalho em execução recusa com `workspace/workspace-active`; o cliente
+  confirma listando as sessões que serão paradas. Arquivados vão para a seção
+  recolhida "Arquivados", cujo menu desarquiva — e restaura só as sessões que o
+  arquivamento moveu (sessões arquivadas uma a uma continuam arquivadas). Criar
+  sessão nova no workspace (ou reabrir a pasta) desarquiva. Código em
+  `packages/workspace/workspace`, `api/workspace-controller`,
+  `client/ui-workspace` (`session-actions/ArchiveWorkspace.tsx`). Domínio
+  continua `version: 2`: testado, um exe 0.2.2 abre um home com workspace
+  arquivado pelo a3 sem erro e o campo sobrevive ao boot do 0.2.2 (lá o
+  workspace só aparece desarquivado).
+- **"Mostrar na pasta"** (provider `open-in-app.workspace`) espera o
+  `GET open-in-app/apps`, que o Host responde só depois de detectar os apps
+  instalados (≈2,5 s na primeira vez no Windows, 0.2.2 e a3 iguais); o cliente
+  pré-carrega no boot, mas o menu de contexto dá 1 s de resolução
+  (`ui-context-menu.resolutionTimeoutMs`): aberto antes da detecção terminar, o
+  item some e sai o toast "Não foi possível concluir a ação". Não é regressão
+  (mesmo código e mesma latência no 0.2.2); no exe, com o boot assentado, o
+  menu traz Renomear / Mostrar na pasta / Arquivar / Excluir sem toast.
+- **Linha de status do composer:** hover ou foco em qualquer parte da linha
+  (pílulas de estatística, medidor de contexto) abre um popover só com todas as
+  leituras: Contexto (percentual, ~usado / janela), Cota do plano (cada janela
+  com percentual, requests e reset; some se a rota não tem cota) e Estatísticas
+  da sessão. É tooltip sem ponteiro ancorado na linha, então os diálogos de
+  clique das pílulas e do medidor continuam; clique/Escape fecha, diálogo aberto
+  o mantém fechado. Dois slots do fork levam as partes entre pacotes sem
+  import: `conversation.input.meterDetail` (seções do popover —
+  `ui-model-selection` põe a cota, `ui-chat` a sessão) e
+  `conversation.input.meterSummary` (a janela de cota principal como valor curto
+  depois do percentual, ex. "0% semanal", visível sem hover). O `QuotaRing`
+  mantém o `aria-label` mas não tem mais `<title>` SVG. Coluna estreita
+  (≤480px, `ConversationRoot.module.css`): o fork reduz
+  `--dsh-composer-side-clearance` para **12px, não menos** — os painéis de
+  clique das pílulas abrem na borda esquerda da pílula com inset de 12px da
+  janela; com 8px o painel "Estatísticas da sessão" passava do inset (falhava o
+  e2e `context-meter` "Chat statistics: true", já na base). Esse e2e precisa
+  dos browsers do Playwright da versão instalada (`playwright install`).
 - **Busca na web:** padrão é DuckDuckGo (HTML, sem chave). A busca nativa
   DeepSeek fica desativada; ela cobra saldo DeepSeek mesmo se o chat for Kimi.
 - **J-Space:** skill empacotada em `packages/bundle/web-app/skills/j-space`

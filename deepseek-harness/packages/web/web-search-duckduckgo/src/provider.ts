@@ -140,6 +140,8 @@ export function mapDuckDuckGoHtml(html: string): WebSearchResult {
 /** The DuckDuckGo HTML search provider; HTTP redirects fail as `WEB_PROVIDER_ERROR`. */
 export class DuckDuckGoSearchProvider implements WebSearchProvider {
   readonly id = DUCKDUCKGO_PROVIDER_ID
+  /** Display name for the rc.5 Web search and fetch provider menu. */
+  readonly title = 'DuckDuckGo'
 
   constructor(private readonly options: DuckDuckGoSearchProviderOptions) {}
 

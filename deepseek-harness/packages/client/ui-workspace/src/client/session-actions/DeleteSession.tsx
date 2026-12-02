@@ -1,6 +1,6 @@
 /** Permanent Session delete confirmation (destructive; archive is the reversible hide). */
 import { useState } from 'react'
-import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   SessionDeleteConfirmInjected, SessionDeleteConfirmProps, SessionDeleteConfirmRequest,
 } from '../contract/slots.ts'

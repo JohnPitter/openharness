@@ -6,7 +6,8 @@
  * @module @deepseek-ai/dsh-llm-kimi/discovery
  */
 
-import { attributionHeaders, INVALID_CREDENTIAL_CODE, LlmError, normalizeApiKey } from '@deepseek-ai/dsh-llm'
+import { normalizeApiKey } from '@deepseek-ai/dsh-credentials'
+import { attributionHeaders, INVALID_CREDENTIAL_CODE, LlmError } from '@deepseek-ai/dsh-llm'
 import type { LlmDiscoveredModel, LlmModelDiscoveryOperation } from '@deepseek-ai/dsh-llm'
 import { mergeCatalogs, parseLiveCatalog } from './adapter.ts'
 import type { KimiCatalogModel } from './adapter.ts'

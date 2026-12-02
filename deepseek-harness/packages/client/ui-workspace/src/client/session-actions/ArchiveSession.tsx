@@ -8,7 +8,7 @@ import type {} from '@deepseek-ai/dsh-schedule/client'
 import type {} from '@deepseek-ai/dsh-subagent/client'
 import {
   Button, IconArchiveOutlineRegular, IconUnarchiveOutlineRegular, Modal, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   ArchiveSessionInjected, SessionArchiveConfirmInjected, SessionArchiveConfirmProps, SessionArchiveConfirmRequest,
   SessionRowActionProps,
@@ -126,8 +126,9 @@ function ArchiveConfirmForm({ request, stopAndArchiveSession, onSettle, t }: {
  * One family's line: its count and the items' labels (ids when a family
  * carries no label). A family this dictionary does not know — a provider
  * merged into the kind map — falls through to the generic line.
+ * The Workspace archive confirmation lists its Sessions' activity in the same words.
  */
-function activityLine(entry: SessionActivity, t: SessionArchiveConfirmProps['t']): string {
+export function activityLine(entry: SessionActivity, t: SessionArchiveConfirmProps['t']): string {
   const items = entry.items ?? []
   const n = items.length
   const names = items.map(item => item.label ?? item.id).join(t('archive.confirm.listSeparator'))

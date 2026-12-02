@@ -4,7 +4,7 @@
  * labels are localized by the row model and its keys; model-authored argument
  * summaries and unknown error bodies stay verbatim.
  */
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 const CODE_RUN_FAILED = /^code run failed \(([^)]+)\):\s*(.*)$/
 const ERROR_PREFIX = 'Error: '

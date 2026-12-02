@@ -73,6 +73,6 @@ afterAll(async () => {
 
 describe('the shipped LSP composition', () => {
   it('registers the model-facing lsp tool', () => {
-    expect(ctx.tools.schemas().some(schema => schema.name === 'lsp')).toBe(true)
+    expect(ctx.tools.getAll().some(definition => definition.name === 'lsp')).toBe(true)
   })
 })

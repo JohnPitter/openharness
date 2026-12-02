@@ -1,10 +1,10 @@
 /** General Settings row for the OpenHarness desktop task-complete sound. */
 import { useState } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   IconChevronDownOutlineRegular, IconPlayOutlineRegular, Menu,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   TASK_COMPLETE_SOUNDS, type TaskCompleteSound,
 } from '../../desktop-sound-settings.ts'

@@ -7,6 +7,7 @@
 import { z as zod } from 'zod'
 import type { ZodType } from 'zod'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import type {} from './types.ts'
 
 /** Host-only projection key holding recorded milestone titles in log order. */
@@ -40,13 +41,13 @@ const titlesSchema: ZodType<readonly string[]> = zod.array(zod.string()).readonl
  * sharing this exact definition share one ref-counted unit, so the tool and
  * compaction can both read the index without rescanning the log.
  */
-export const milestoneTitlesProjection = {
+export const milestoneTitlesProjection: ProjectionDefinition<typeof MILESTONE_TITLES_PROJECTION_KEY, readonly string[]> = {
   key: MILESTONE_TITLES_PROJECTION_KEY,
   stateSchema: titlesSchema,
   init: (): readonly string[] => [],
   apply: applyMilestoneTitles,
   stateVersion: 1,
-} as const
+}
 
 /**
  * Model-facing runtime-context body for the current milestone index.

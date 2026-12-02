@@ -38,9 +38,28 @@ func New(target string) (*httputil.ReverseProxy, *url.URL, error) {
 		req.Host = upstream.Host
 		req.Header.Set("Origin", upstream.Scheme+"://"+upstream.Host)
 		req.Header.Del("Referer")
+		normaliseFetchSite(req)
 		attachCookies(req, cookies)
 	}
 	return proxy, upstream, nil
+}
+
+// normaliseFetchSite lets a cross-site GET/HEAD navigation through dsh web's
+// fence (alpha.3 refuses any `Sec-Fetch-Site: cross-site`, the index included).
+// The Wails shell (wails.localhost) navigates its iframe to the loopback proxy
+// and a Remote link may be opened from another site: both are cross-site
+// navigations by design, and the caller's gate (secret prefix + Host, or the
+// Remote access cookie) is what admits them. Only the marker on a safe-method
+// navigation is relabelled; a cross-site fetch, form POST or WebSocket keeps
+// `cross-site` and is still refused. Direct access to dsh web never passes here.
+func normaliseFetchSite(req *http.Request) {
+	if req.Header.Get("Sec-Fetch-Site") != "cross-site" || req.Header.Get("Sec-Fetch-Mode") != "navigate" {
+		return
+	}
+	if req.Method != http.MethodGet && req.Method != http.MethodHead {
+		return
+	}
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
 }
 
 // redeemLaunchToken trades the URL's `token` query for the session cookie the

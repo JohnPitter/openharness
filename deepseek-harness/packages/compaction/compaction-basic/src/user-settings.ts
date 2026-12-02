@@ -44,7 +44,10 @@ export interface CompactionUserSettings {
  * field its own Config leaves unset.
  */
 export interface CompactionUserSettingsSource {
-  /** @returns the current host-wide preference; absent fields defer to the engine. */
+  /**
+   * Read the General settings automatic-compaction preference.
+   * @returns the current host-wide preference; absent fields defer to the engine.
+   */
   read(): CompactionUserSettings
 }
 

@@ -4,7 +4,7 @@
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import type { AccountUsageView, UsagePanelView } from '@deepseek-ai/dsh-api-session-controller/types'
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ModelDirectoryState } from './directory.ts'
 import type { WorkerModelState } from './worker-store.ts'
 

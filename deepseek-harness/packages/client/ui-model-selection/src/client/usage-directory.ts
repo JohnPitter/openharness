@@ -6,7 +6,7 @@
 
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ModelDirectoryState } from './directory.ts'
 import type { ModelDirectoryResolver } from './service.ts'
 

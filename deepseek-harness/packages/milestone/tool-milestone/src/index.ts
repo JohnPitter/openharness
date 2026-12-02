@@ -14,7 +14,7 @@ import type {} from '@deepseek-ai/dsh-agent'
 // Type-only: resolves the required ctx.sessionProjections service declaration.
 import type {} from '@deepseek-ai/dsh-session-projection'
 import { MilestoneId } from './brand.ts'
-import { milestoneTitlesProjection, renderMilestoneIndex } from './fold.ts'
+import { MILESTONE_TITLES_PROJECTION_KEY, milestoneTitlesProjection, renderMilestoneIndex } from './fold.ts'
 import type { MilestoneWriteData } from './types.ts'
 
 export type * from './types.ts'
@@ -76,7 +76,7 @@ function appendMilestone(session: Session, data: MilestoneWriteData): void {
  * @returns when the projection is registered and the tool is published.
  */
 export async function apply(ctx: Context): Promise<void> {
-  const titles = await ctx.sessionProjections.register(milestoneTitlesProjection)
+  const titles = await ctx.sessionProjections.register<typeof MILESTONE_TITLES_PROJECTION_KEY, readonly string[]>(milestoneTitlesProjection)
   ctx.systemPrompt.context({
     name: 'milestone:index',
     order: ctx.systemPrompt.getContextOrder('MILESTONE_INDEX'),

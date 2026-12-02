@@ -14,21 +14,25 @@
  * that would empty the list is refused.
  *
  * A provider that cannot be interrogated (an unreachable endpoint, a protocol
- * with no readable listing) is not a dead end: the failure is shown next to the
- * rows the user can still fill in by hand.
+ * with no readable listing) is not a dead end: the failure is shown under the
+ * section heading, beside the action that asked and whether or not the list is
+ * folded, above the rows the user can still fill in by hand.
  */
 
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-api-remotes/client'
-import { AnimatedRows, Button, IconPlusOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
-import { formatCapacity, parseCapacity } from './DeepSeekModelsEditor.tsx'
+import { AnimatedRows, Button, IconPlusOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
+import { formatCapacity, modelRowFailures, parseCapacity } from './DeepSeekModelsEditor.tsx'
 import type { ModelsOperations } from './operations.ts'
-import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'
+import type { DeepSeekModelDraft, ModelRowFailures } from './DeepSeekModelsEditor.tsx'
+import { FoldSection } from './FoldSection.tsx'
 import type { en } from './locales.ts'
 import { ModelRow } from './ModelRow.tsx'
-import { useModelRows } from './useModelRows.ts'
-import type { CapacityField } from './useModelRows.ts'
+import { validateReasoningEfforts } from './ModelReasoningEfforts.tsx'
+import { shownFailures, useModelRows } from './useModelRows.ts'
+import type { CapacityField, ModelRowField } from './useModelRows.ts'
 import styles from './ModelsSection.module.css'
 
 /**
@@ -74,15 +78,22 @@ export interface ModelListEditorProps {
   /** Installed provider whose catalog supplies defaults without endpoint I/O. */
   catalogProvider?: string | undefined
   /**
-   * Reasoning levels a hand-declared route's rows may declare in
-   * `reasoningEfforts`, in escalation order; absent or empty shows no
-   * reasoning control, leaving a catalog model's levels to the catalog.
+   * Reasoning levels the rows may declare in `reasoningEfforts`, in
+   * escalation order; absent or empty shows no reasoning control.
    */
   reasoningLevels?: readonly string[] | undefined
+  /** Whether the route's protocol accepts only {@link reasoningLevels}, each sent under its own name. */
+  reasoningLevelsOnly?: boolean | undefined
   /** Route input types for models absent from the installed catalog. */
   defaultInput?: readonly string[] | undefined
   /** Whether the user layer currently owns the whole array; absent on a create. */
   overridden?: boolean
+  /** Whether the heading folds the list; a card that requires a model passes `false`. */
+  collapsible?: boolean
+  /** Count of the card's refused saves; each one marks the fields that fail on their rows. */
+  attempt: number
+  /** What the card's last save refused about the list as a whole, shown under the heading. */
+  listFailure?: string | undefined
   /** Replace the drafted rows. */
   onChange: (models: ModelDraft[]) => void
   /** Remove the user-owned array and return to inheritance; absent on a create. */
@@ -177,13 +188,28 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   }, [catalogProvider, operations, probe.settingsNs])
   const catalog = inheritedCatalog?.provider === catalogProvider ? inheritedCatalog?.models : undefined
   const inputDefaults = useMemo(() => new Map(catalog?.map(model => [model.id, model.inputModalities])), [catalog])
+  // Catalog models absent from a non-empty stored list (see the notice below).
+  const newCatalogModels = useMemo(() => {
+    if (models.length === 0 || catalog === undefined) return []
+    const listed = new Set(models.map(model => textOf(model, 'id')))
+    return catalog.filter(model => !listed.has(model.id))
+  }, [models, catalog])
   const [candidates, setCandidates] = useState<readonly LlmDiscoveredModel[] | undefined>(undefined)
   // Candidates whose checkbox the user flipped from its default. The default
   // is read from the list at render, so a row drafted while the fetch was in
   // flight opens checked rather than being removed by a stale selection.
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set())
   const [candidateQuery, setCandidateQuery] = useState('')
-  const rowState = useModelRows(models, onChange, disabled)
+  const failures = modelRowFailures(models)
+  // A row whose reasoning levels the adapter refuses explains itself in its own
+  // control, so a refused save only has to unfold it.
+  const reasoningOnly = props.reasoningLevelsOnly === true ? props.reasoningLevels : undefined
+  const failing = failures.map((row, index): ReadonlySet<ModelRowField> => {
+    const reasoningFails = props.reasoningLevels !== undefined && props.reasoningLevels.length > 0
+      && validateReasoningEfforts([models[index]], reasoningOnly) !== undefined
+    return new Set<ModelRowField>([...row.keys(), ...reasoningFails ? ['reasoning' as const] : []])
+  })
+  const rowState = useModelRows(models, onChange, disabled, { attempt: props.attempt, failing })
   /** Empty-field hint: the profile fallback when the card supplied one. */
   const capacityHint = (field: CapacityField): string => {
     const fallback = field === 'contextWindow' ? props.defaultContextWindow : props.defaultMaxTokens
@@ -264,6 +290,10 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   const isPicked = (id: string): boolean => pickedByDefault(id) !== flipped.has(id)
 
   const activeCandidates = candidates ?? []
+  const candidateIndex = useMemo(
+    () => new TextSearchIndex(candidates ?? [], candidate => ({ fuzzy: [candidate.id, candidate.name] })),
+    [candidates],
+  )
   const listed = new Set(activeCandidates.map(candidate => candidate.id))
   // An unchecked candidate leaves the list. A row the listing does not name,
   // including a half-typed row without an id, is outside the picker and stays.
@@ -296,11 +326,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
     })
   }
 
-  const normalizedCandidateQuery = candidateQuery.trim().toLowerCase()
-  const visibleCandidates = normalizedCandidateQuery.length === 0
-    ? activeCandidates
-    : activeCandidates.filter(candidate => candidate.id.toLowerCase().includes(normalizedCandidateQuery)
-      || candidate.name?.toLowerCase().includes(normalizedCandidateQuery) === true)
+  const visibleCandidates = candidateIndex.search(candidateQuery)
   const allVisibleCandidatesPicked = visibleCandidates.length > 0
     && visibleCandidates.every(candidate => isPicked(candidate.id))
 
@@ -322,33 +348,30 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   // draft with neither has nothing to ask about.
   const askable = probe.provider !== undefined || (probe.baseURL !== undefined && probe.baseURL.length > 0)
   return (
-    <section className={styles['modelCatalog']} aria-label={t('models')}>
-      <div className={styles['modelListHead']}>
-        <div className={styles['modelCatalogHeading']}>
-          <span className={styles['modelCatalogTitle']}>{t('models')}</span>
-          {props.overridden === undefined
-            ? null
-            : (
-              <span className={styles['modelCatalogMeta']}>
-                {props.overridden ? t('modelsCustomized') : t('modelsInherited')}
-              </span>
-            )}
-        </div>
-        {props.overridden === true && props.onReset !== undefined
-          ? (
+    <FoldSection
+      title={t('models')}
+      open={rowState.listOpen}
+      onToggle={rowState.setListOpen}
+      {...props.collapsible === false ? { collapsible: false } : {}}
+      status={props.overridden === true && props.onReset !== undefined
+        ? (
+          <>
+            <span className={styles['foldMeta']}>{t('modelsCustomized')}</span>
             <button
               type="button"
-              className={styles['linkButton']}
+              className={styles['textAction']}
               disabled={disabled}
               onClick={() => { rowState.reset(); props.onReset?.() }}
             >
               {t('resetModels')}
             </button>
-          )
-          : null}
-        <button
-          type="button"
-          className={styles['linkButton']}
+          </>
+        )
+        : undefined}
+      actions={(
+        <Button
+          variant="outline"
+          size="sm"
           disabled={disabled || busy || !askable || props.probeBlocked !== undefined}
           title={props.probeBlocked !== undefined
             ? t(props.probeBlocked)
@@ -356,48 +379,98 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
           onClick={() => { void fetchModels() }}
         >
           {busy ? t('fetching') : t('fetchModels')}
-        </button>
-      </div>
-      {models.length === 0 ? <p className={styles['modelEmpty']}>{t('modelsEmpty')}</p> : null}
+        </Button>
+      )}
+      notice={(
+        <>
+          {props.listFailure === undefined ? null : <p className={styles['error']}>{props.listFailure}</p>}
+          {failure === undefined ? null : <p className={styles['error']}>{failure}</p>}
+        </>
+      )}
+    >
+      {/* An installed catalog route with no list of its own serves the whole
+          catalog; a route the adapter does not ship has nothing to inherit,
+          and its card names the missing model beside its actions. */}
+      {models.length === 0 && catalogProvider !== undefined
+        ? (
+          <>
+            <p className={styles['modelEmpty']}>
+              {catalog !== undefined && catalog.length > 0 ? t('modelsCatalogDefaults') : t('modelsInherited')}
+            </p>
+            {catalog === undefined || catalog.length === 0 ? null : (
+              <ul className={styles['modelCatalogList']} aria-label={t('models')}>
+                {catalog.map(model => (
+                  <li key={model.id} className={styles['modelCatalogItem']}>
+                    <span>{model.name ?? model.id}</span>
+                    {model.name === undefined || model.name === model.id ? null : <code>{model.id}</code>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )
+        : null}
+      {/* A stored list replaces the catalog, so models the catalog gained after
+          the list was adopted would never reach the picker. They are announced
+          here and added only on request; the stored list is never rewritten
+          behind the user's back. */}
+      {newCatalogModels.length > 0
+        ? (
+          <p className={styles['modelEmpty']}>
+            {t('modelsCatalogNew').replace('{count}', () => String(newCatalogModels.length))}
+            {' '}
+            <button
+              type="button"
+              className={styles['textAction']}
+              disabled={disabled}
+              onClick={() => { onChange([...models, ...newCatalogModels.map(model => ({ id: model.id }))]) }}
+            >
+              {t('modelsCatalogAddNew')}
+            </button>
+          </p>
+        )
+        : null}
       <AnimatedRows className={styles['modelList'] as string} rowKeys={rowState.rows.map(row => String(row.key))} ready resetKey="">
-        {rowState.rows.map(({ model, key, expanded, order }, index) => (
+        {rowState.rows.map(({ model, key, expanded, order, marked }, index) => (
           <Fragment key={key}>
-          {/* Rows carrying a display-only `group` (OpenCode's Free/Zen/Go
+            {/* Rows carrying a display-only `group` (OpenCode's Free/Zen/Go
               tiers) open their run with that heading; the order stays the
               stored order, so row state keyed by position is untouched. */}
-          {groupHeadingAt(index) === undefined ? null : (
-            <p className={styles['modelGroupHeading']}>{groupHeadingAt(index)}</p>
-          )}
-          <ModelRow
-            rowKey={key}
-            order={order}
-            model={model}
-            position={index + 1}
-            inputField="input"
-            inputFallback={inputDefaults.get(textOf(model, 'id')) ?? props.defaultInput}
-            inputLoading={catalogProvider !== undefined && catalog === undefined}
-            reasoningLevels={props.reasoningLevels}
-            expanded={expanded}
-            disabled={disabled}
-            t={t}
-            contextWindow={{
-              value: capacityText(model, index, 'contextWindow'),
-              placeholder: capacityHint('contextWindow'),
-              onChange: (text) => { editCapacity(index, 'contextWindow', text) },
-            }}
-            maxTokens={{
-              value: capacityText(model, index, 'maxTokens'),
-              placeholder: capacityHint('maxTokens'),
-              onChange: (text) => { editCapacity(index, 'maxTokens', text) },
-            }}
-            onFieldChange={(field, value) => { patch(index, { [field]: value }) }}
-            onChange={(next) => { onChange(models.map((row, at) => at === index ? next : row)) }}
-            onToggle={() => { rowState.toggle(index) }}
-            onRemove={() => {
-              onChange(models.filter((_model, at) => at !== index))
-              rowState.forget(new Set([index]))
-            }}
-          />
+            {groupHeadingAt(index) === undefined ? null : (
+              <p className={styles['modelGroupHeading']}>{groupHeadingAt(index)}</p>
+            )}
+            <ModelRow
+              rowKey={key}
+              order={order}
+              model={model}
+              position={index + 1}
+              inputField="input"
+              inputFallback={inputDefaults.get(textOf(model, 'id')) ?? props.defaultInput}
+              inputLoading={catalogProvider !== undefined && catalog === undefined}
+              reasoningLevels={props.reasoningLevels}
+              reasoningLevelsOnly={props.reasoningLevelsOnly}
+              expanded={expanded}
+              failures={shownFailures(marked, failures[index] as ModelRowFailures)}
+              disabled={disabled}
+              t={t}
+              contextWindow={{
+                value: capacityText(model, index, 'contextWindow'),
+                placeholder: capacityHint('contextWindow'),
+                onChange: (text) => { editCapacity(index, 'contextWindow', text) },
+              }}
+              maxTokens={{
+                value: capacityText(model, index, 'maxTokens'),
+                placeholder: capacityHint('maxTokens'),
+                onChange: (text) => { editCapacity(index, 'maxTokens', text) },
+              }}
+              onFieldChange={(field, value) => { patch(index, { [field]: value }) }}
+              onChange={(next) => { onChange(models.map((row, at) => at === index ? next : row)) }}
+              onToggle={() => { rowState.toggle(index) }}
+              onRemove={() => {
+                onChange(models.filter((_model, at) => at !== index))
+                rowState.forget(new Set([index]))
+              }}
+            />
           </Fragment>
         ))}
       </AnimatedRows>
@@ -410,7 +483,6 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
         <IconPlusOutlineRegular size={14} />
         {t('addModel')}
       </button>
-      {failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}
       <Modal
         open={candidates !== undefined}
         onClose={closePicker}
@@ -471,6 +543,6 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
             </ul>
           )}
       </Modal>
-    </section>
+    </FoldSection>
   )
 }

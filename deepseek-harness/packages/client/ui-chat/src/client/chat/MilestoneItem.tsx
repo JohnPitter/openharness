@@ -1,7 +1,7 @@
 import { memo, useMemo, useState } from 'react'
 import {
   IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, MarkdownText,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ChatNodeViewProps } from '../contract/slots.ts'
 import { markdownLabels } from '../markdown-labels.ts'
 import css from './MessageItem.module.css'
@@ -36,7 +36,7 @@ export const MilestoneNodeView = memo(function MilestoneNodeView({ node, t }: Ch
         <span className={css.compactionSep} aria-hidden />
         <span className={css.compactionSummary}>{data.title}</span>
       </button>
-      {expanded && <div className={css.compactionBody}><MarkdownText text={data.body} labels={labels} /></div>}
+      {expanded && <div className={css.milestoneBody}><MarkdownText text={data.body} labels={labels} /></div>}
     </div>
   )
 })

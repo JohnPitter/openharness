@@ -1,0 +1,161 @@
+/* OpenHarness: the composer status-row popover (menu surface:
+   elevation-prominent) and the section skin shared with the
+   `conversation.input.meterDetail` occupants. */
+
+.popover {
+  position: fixed;
+  z-index: 1100;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: max-content;
+  min-width: min(280px, calc(100vw - 24px));
+  max-width: min(380px, calc(100vw - 24px));
+  padding: 14px 16px;
+  border: 0;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-specific-menu);
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
+  box-shadow: var(--dsw-elevation-prominent);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  /* An information surface: the row's controls below keep every click. */
+  pointer-events: none;
+  max-height: calc(100dvh - 12px - max(12px, var(--dsh-frame-overlay-top, 12px)));
+  overflow: hidden;
+  position-area: none;
+  /* Centered above the row, within 12px window margins. */
+  top: max(12px, var(--dsh-frame-overlay-top, 12px));
+  bottom: calc(anchor(top) + 8px);
+  left: 12px;
+  right: 12px;
+  align-self: end;
+  justify-self: anchor-center;
+  height: fit-content;
+  min-height: 0;
+  margin: 0;
+  position-try-fallbacks: --dsh-status-below;
+}
+
+/* No section has a reading yet (no context capacity, quota, or statistics):
+   show nothing rather than an empty card. */
+.popover:not(:has(.section)) {
+  display: none;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  margin-bottom: 6px;
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
+}
+
+.titleValue {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.rule {
+  margin-bottom: 8px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 16px;
+  row-gap: 4px;
+  margin: 0;
+}
+
+.rows dt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rows dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-primary);
+}
+
+.note {
+  margin-left: 6px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.bar {
+  height: 4px;
+  margin: 2px 0 8px;
+  border-radius: 999px;
+  background: var(--dsw-alias-interactive-bg-hover);
+  overflow: hidden;
+}
+
+.barFill {
+  height: 100%;
+  min-width: 2px;
+  border-radius: 999px;
+  background: var(--dsw-alias-label-tertiary);
+}
+
+/* The context meter and the compact quota reading after it, kept tight as
+   one reading ("4% · 0% weekly") instead of two dock items 12px apart. */
+.meterGroup {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+}
+
+.meterGroup:empty {
+  display: none;
+}
+
+/* The `conversation.input.meterSummary` text, styled like the meter's trigger. */
+.summary {
+  flex: none;
+  padding: 1px 8px 1px 2px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
+  font-variant-numeric: tabular-nums;
+  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+  white-space: nowrap;
+}
+
+/* After the meter, a separator glyph joins the two readings like the pills' segments.
+   The slot renderer wraps the occupant in a `display: contents` element, so
+   the position test runs on the group's direct child. */
+.meterGroup > :not(:first-child) > .summary::before {
+  content: '·';
+  margin-right: 6px;
+  color: var(--dsw-alias-separator-primary);
+}
+
+/* Alone (no context capacity yet), the summary keeps the meter's side pads. */
+.meterGroup > :first-child > .summary {
+  padding-left: 8px;
+}
+
+@position-try --dsh-status-below {
+  top: calc(anchor(bottom) + 8px);
+  bottom: 12px;
+  align-self: start;
+}

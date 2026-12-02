@@ -1,16 +1,15 @@
-/** Host registration for browser conversation preferences. */
+/** Browser conversation preferences. */
 import type {} from '@deepseek-ai/dsh-settings'
 import type { CompactionUserSettingsSource } from '@deepseek-ai/dsh-compaction-basic'
 
-import type { Volatile, Context } from '@deepseek-ai/cordis'
-import type { BusyEnterBehavior, TaskCompleteSound } from './submission-settings.ts'
+import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import type { ConversationConfig } from './types.ts'
 import { BUSY_ENTER_FIELD, TASK_COMPLETE_SOUND_FIELD } from './submission-settings.ts'
 
 import { ConversationSettingsFields } from './submission-settings.ts'
 import {
   COMPACTION_AUTO_FIELD, COMPACTION_THRESHOLD_FIELD, COMPACTION_THRESHOLD_PERCENTS, DEFAULT_COMPACTION_AUTO,
-  type CompactionThresholdPercent,
 } from './compaction-settings.ts'
 
 export {
@@ -20,17 +19,8 @@ export {
   type TaskCompleteSound,
 } from './submission-settings.ts'
 
-/** Runtime preferences projected to the browser. */
-export interface Config {
-  /** Enter key behavior while a turn is running. */
-  busyEnter: Volatile<BusyEnterBehavior>
-  /** OpenHarness desktop completion wav while a root task finishes. */
-  taskCompleteSound: Volatile<TaskCompleteSound>
-  /** Automatic compaction switch shared by every preset's compaction-basic; unset means on. */
-  compactionAuto?: Volatile<boolean | undefined>
-  /** Pressure-compaction threshold percent; unset keeps each engine's `thresholdRatio`. */
-  compactionThresholdPercent?: Volatile<CompactionThresholdPercent | undefined>
-}
+/** Live preferences; the browser receives every field through its synced Config. */
+export type Config = ConversationConfig
 
 /** Live preferences projected to the browser. */
 export const Config = z.object({
@@ -38,9 +28,10 @@ export const Config = z.object({
   [TASK_COMPLETE_SOUND_FIELD]: ConversationSettingsFields[TASK_COMPLETE_SOUND_FIELD].volatile(),
   [COMPACTION_AUTO_FIELD]: z.boolean().default(DEFAULT_COMPACTION_AUTO).volatile(),
   [COMPACTION_THRESHOLD_FIELD]: z.union(COMPACTION_THRESHOLD_PERCENTS.map(percent => z.const(percent))).volatile(),
+  maxConcurrentFileUploads: z.natural().min(1).default(2).volatile(),
 })
 
-/** Host preferences are consumed through the configuration form projection.
+/** Register browser conversation preferences.
  * @param ctx Plugin context used for optional settings presentation.
  * @param config Live preferences; the compaction fields back `compactionUserSettings`.
  */

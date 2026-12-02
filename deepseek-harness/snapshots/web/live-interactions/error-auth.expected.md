@@ -1,6 +1,7 @@
 - banner:
   - navigation "Session hierarchy": Reply with a one-sentence description
-  - button "Standard mode"
+  - text: Standard mode
+  - button "Session panel"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:
@@ -13,7 +14,8 @@
 - button "Copy"
 - button "Edit message"
 - status: Failed
-- button "Failed" [disabled]
+- button "Failed" [disabled] [expanded]
+- button "Injected context"
 - status:
   - text: This turn failedAPI key is invalid
   - button "Continue"

@@ -3,7 +3,6 @@
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-settings'
-import type { LlmModelInfo } from '@deepseek-ai/dsh-llm'
 import type { Context } from '@deepseek-ai/cordis'
 import type {
   ModelCatalog,
@@ -119,12 +118,11 @@ export async function buildModelCatalog(
  */
 export async function modelAvailable(ctx: Context, selection: ModelSelection): Promise<boolean> {
   if (!ctx.llm.listProviders().some(provider => provider.id === selection.provider)) return false
-  let models: readonly LlmModelInfo[]
   try {
     // A registered route without a usable credential stays in Settings but is not selectable.
     if (!await ctx.llm.advertiseModels(selection.provider)) return false
-    models = await withTimeout(
-      ctx.llm.listModels(selection.provider),
+    return await withTimeout(
+      ctx.llm.isModelInCatalog(selection.provider, selection.model),
       MODEL_CATALOG_PROVIDER_TIMEOUT_MS,
       `model listing timed out after ${String(MODEL_CATALOG_PROVIDER_TIMEOUT_MS)}ms`,
     )
@@ -134,7 +132,6 @@ export async function modelAvailable(ctx: Context, selection: ModelSelection): P
       error instanceof Error ? error.message : String(error),
       { provider: selection.provider, model: selection.model })
   }
-  return models.some(model => model.id === selection.model)
 }
 
 /**

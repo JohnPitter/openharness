@@ -26,7 +26,7 @@ it('ignores a late catalog response after the provider changes', async () => {
   const onChange = vi.fn()
   const props = {
     models: [{ id: 'm' }], onChange, operations: actions,
-    disabled: false, t: (key: keyof typeof en) => en[key], onBusyChange: () => {},
+    disabled: false, attempt: 0, t: (key: keyof typeof en) => en[key], onBusyChange: () => {},
   }
   const { rerender } = render(<ModelListEditor {...props} catalogProvider="old" probe={{ settingsNs: 'llm-pi-ai', provider: 'old' }} />)
   fireEvent.click(screen.getByRole('button', { name: `${en.modelAdvanced} 1` }))
@@ -43,7 +43,7 @@ it('uses provider input defaults for a model absent from the installed catalog',
   const onChange = vi.fn()
   render(<ModelListEditor
     models={[{ id: 'custom' }]} onChange={onChange} defaultInput={['image']} catalogProvider="openai"
-    probe={{ settingsNs: 'llm-pi-ai', provider: 'openai' }} disabled={false} t={key => en[key]} onBusyChange={() => {}}
+    probe={{ settingsNs: 'llm-pi-ai', provider: 'openai' }} disabled={false} attempt={0} t={key => en[key]} onBusyChange={() => {}}
     operations={operations(() => Promise.resolve({ kind: 'found', models: [] }))}
   />)
   fireEvent.click(screen.getByRole('button', { name: `${en.modelAdvanced} 1` }))
@@ -59,7 +59,7 @@ it('inherits catalog inputs once an incomplete draft has a model id', async () =
   const props = {
     onChange, catalogProvider: 'openai',
     probe: { settingsNs: 'llm-pi-ai', provider: 'openai' },
-    disabled: false, t: (key: keyof typeof en) => en[key], onBusyChange: () => {},
+    disabled: false, attempt: 0, t: (key: keyof typeof en) => en[key], onBusyChange: () => {},
     operations: operations(() => Promise.resolve({
       kind: 'found', models: [{ id: 'vision', inputModalities: ['text', 'image'] }],
     })),
@@ -88,7 +88,7 @@ it('restores inherited image input after a failed catalog read is retried manual
   const onChange = vi.fn()
   render(<ModelListEditor
     models={[{ id: 'vision' }]} onChange={onChange} catalogProvider="openai"
-    probe={{ settingsNs: 'llm-pi-ai', provider: 'openai' }} disabled={false} t={key => en[key]} onBusyChange={() => {}}
+    probe={{ settingsNs: 'llm-pi-ai', provider: 'openai' }} disabled={false} attempt={0} t={key => en[key]} onBusyChange={() => {}}
     operations={operations(discover)}
   />)
   await screen.findByText('Catalog unavailable')
@@ -103,4 +103,36 @@ it('restores inherited image input after a failed catalog read is retried manual
   expect(screen.queryByText('Catalog unavailable')).toBeNull()
   expect(discover).toHaveBeenCalledTimes(2)
   expect(onChange).not.toHaveBeenCalled()
+})
+
+it('renders the catalog as read-only rows while the route has no list of its own', async () => {
+  const onChange = vi.fn()
+  render(<ModelListEditor
+    models={[]} onChange={onChange} catalogProvider="claude-code"
+    probe={{ settingsNs: 'llm-pi-ai', provider: 'claude-code' }} disabled={false} attempt={0} t={key => en[key]} onBusyChange={() => {}}
+    operations={operations(() => Promise.resolve({
+      kind: 'found', models: [{ id: 'claude-fable-5-2', name: 'Claude Fable 5.2' }, { id: 'claude-opus-5' }],
+    }))}
+  />)
+  expect(await screen.findByText(en.modelsCatalogDefaults)).toBeTruthy()
+  expect(screen.getByText('Claude Fable 5.2')).toBeTruthy()
+  expect(screen.getByText('claude-fable-5-2')).toBeTruthy()
+  expect(screen.getByText('claude-opus-5')).toBeTruthy()
+  expect(screen.queryByText(en.modelsEmpty)).toBeNull()
+  expect(onChange).not.toHaveBeenCalled()
+})
+
+it('announces catalog models missing from an adopted list and adds them only on request', async () => {
+  const onChange = vi.fn()
+  render(<ModelListEditor
+    models={[{ id: 'claude-opus-5' }]} onChange={onChange} catalogProvider="claude-code"
+    probe={{ settingsNs: 'llm-pi-ai', provider: 'claude-code' }} disabled={false} attempt={0} t={key => en[key]} onBusyChange={() => {}}
+    operations={operations(() => Promise.resolve({
+      kind: 'found', models: [{ id: 'claude-opus-5' }, { id: 'claude-fable-5-2' }],
+    }))}
+  />)
+  expect(await screen.findByText(en.modelsCatalogNew.replace('{count}', '1'), { exact: false })).toBeTruthy()
+  expect(onChange).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: en.modelsCatalogAddNew }))
+  expect(onChange).toHaveBeenCalledExactlyOnceWith([{ id: 'claude-opus-5' }, { id: 'claude-fable-5-2' }])
 })

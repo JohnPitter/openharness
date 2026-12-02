@@ -172,6 +172,48 @@ export class TestWorkspaces implements IWorkspaces {
   }
 
   /**
+   * Archive a Workspace (recorded). The default mirrors the production face's
+   * observable effect: the Workspace joins the archived Workspace set and its
+   * not yet archived members join the Session archive set.
+   * @param workspaceId - Workspace to archive.
+   * @param options - stop running member work instead of refusing.
+   */
+  async archiveWorkspace(workspaceId: WorkspaceId, options?: { readonly stopActivity?: boolean }): Promise<void> {
+    this.calls.push({ method: 'archiveWorkspace', args: [workspaceId, options] })
+    const stub = this.stubs.get('archiveWorkspace')
+    if (stub !== undefined) {
+      await (stub(workspaceId, options) as Promise<void>)
+      return
+    }
+    await this.update((draft) => {
+      const archived = draft.archivedWorkspaceIds ?? []
+      if (archived.includes(workspaceId)) return
+      const members = draft.items.find(item => item.workspaceId === workspaceId)?.sessionIds ?? []
+      draft.archivedSessionIds = [
+        ...draft.archivedSessionIds, ...members.filter(id => !draft.archivedSessionIds.includes(id)),
+      ]
+      draft.archivedWorkspaceIds = [...archived, workspaceId]
+    })
+  }
+
+  /**
+   * Unarchive a Workspace (recorded). The default only drops it from the
+   * archived Workspace set; stub for Session restoration.
+   * @param workspaceId - Workspace to unarchive.
+   */
+  async unarchiveWorkspace(workspaceId: WorkspaceId): Promise<void> {
+    this.calls.push({ method: 'unarchiveWorkspace', args: [workspaceId] })
+    const stub = this.stubs.get('unarchiveWorkspace')
+    if (stub !== undefined) {
+      await (stub(workspaceId) as Promise<void>)
+      return
+    }
+    await this.update((draft) => {
+      draft.archivedWorkspaceIds = (draft.archivedWorkspaceIds ?? []).filter(id => id !== workspaceId)
+    })
+  }
+
+  /**
    * Pin a session (recorded). The default mirrors the production face's
    * observable effect: the id leads the list state's pin set.
    * @param sessionId - session to pin.
