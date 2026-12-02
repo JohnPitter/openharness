@@ -140,15 +140,17 @@
   white-space: nowrap;
 }
 
-/* After the meter, a separator glyph joins the two readings like the pills' segments. */
-.meterGroup > .summary:not(:first-child)::before {
+/* After the meter, a separator glyph joins the two readings like the pills' segments.
+   The slot renderer wraps the occupant in a `display: contents` element, so
+   the position test runs on the group's direct child. */
+.meterGroup > :not(:first-child) > .summary::before {
   content: '·';
   margin-right: 6px;
   color: var(--dsw-alias-separator-primary);
 }
 
 /* Alone (no context capacity yet), the summary keeps the meter's side pads. */
-.meterGroup > .summary:first-child {
+.meterGroup > :first-child > .summary {
   padding-left: 8px;
 }
 
