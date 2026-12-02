@@ -32,6 +32,7 @@ import {
   loggedSummarizerSpanBudget,
   pressureSummarizerSpanBudget,
   selectCompactableRange,
+  summarizerSpanBudget,
 } from './region.ts'
 
 export {
@@ -193,6 +194,8 @@ export class BasicCompactionEngine extends CompactionEngine {
   /** Recorded milestone titles, when the host provides session projections. */
   private milestoneTitles: ProjectionHandle<readonly string[]> | undefined
   private readonly milestoneTitlesReady: Promise<ProjectionHandle<readonly string[]>>
+  /** Resolved answered-route projection, once `Service.init` ran. */
+  private answeredRouteHandle: ProjectionHandle<AnsweredRoute> | undefined
   /** Raw live fields the settings forms edit; read at event time. */
   private readonly liveFields: Pick<BasicCompactionConfig, 'auto' | 'thresholdPercent'>
 
@@ -207,6 +210,8 @@ export class BasicCompactionEngine extends CompactionEngine {
     this.config = resolveConfig(config)
     this.liveFields = { auto: config.auto, thresholdPercent: config.thresholdPercent }
     this.answeredRoute = this.ctx.sessionProjections.register(answeredRouteProjectionDefinition)
+    // OpenHarness: keep the handle for synchronous span budgeting; `Service.init` reports a failed registration.
+    this.answeredRoute.then((handle) => { this.answeredRouteHandle = handle }, () => undefined)
     // OpenHarness: share the milestone-title projection so checkpoints keep the milestone index.
     this.milestoneTitlesReady = this.ctx.sessionProjections.register<typeof MILESTONE_TITLES_PROJECTION_KEY, readonly string[]>(
       milestoneTitlesProjection,
@@ -233,7 +238,7 @@ export class BasicCompactionEngine extends CompactionEngine {
 
   /** Fail plugin activation when the answered-route or milestone-title projection cannot register. */
   protected async [Service.init](): Promise<void> {
-    await this.answeredRoute
+    this.answeredRouteHandle = await this.answeredRoute
     this.milestoneTitles = await this.milestoneTitlesReady
   }
 
@@ -377,6 +382,34 @@ export class BasicCompactionEngine extends CompactionEngine {
   }
 
   /**
+   * OpenHarness: cap the summarized span by the window of the route that will
+   * summarize it. The recorded `request/context` window governs unless the
+   * route that last answered differs from the logged request (a switch whose
+   * only request overflowed); then that route's own window does. The common
+   * case stays synchronous so admission ordering is unchanged.
+   * @param agent - supplies the session, its answered route, and its latest header.
+   * @param signal - cancellation forwarded to model resolution.
+   * @returns the safe span budget in tokens; zero selects no range.
+   */
+  private summarySpanBudget(agent: Agent, signal?: AbortSignal): number | Promise<number> {
+    const answered = completeRoute(this.answeredRouteHandle?.stateOf(agent.session) ?? undefined)
+    const logged = routedTarget(agent.session)
+    const target = conversationTarget(agent, answered ?? null)
+    const policy = target === undefined ? this.config : resolveTargetPolicy(this.config, target)
+    const recorded = (): number => loggedSummarizerSpanBudget(
+      agent.session, policy.maxTokens, policy.summarizerEnvelopeReserve, policy.summarizerSpanCeiling,
+    )
+    if (answered === undefined || logged === undefined
+      || (answered.provider === logged.provider && answered.model === logged.model)) return recorded()
+    return this.ctx.llm.resolveModelInfo(answered.provider, answered.model, signal).then((info) => {
+      const window = info.context?.contextWindow
+      return typeof window === 'number' && Number.isFinite(window)
+        ? summarizerSpanBudget(window, policy.maxTokens, policy.summarizerEnvelopeReserve, policy.summarizerSpanCeiling)
+        : recorded()
+    }, () => recorded())
+  }
+
+  /**
    * Compact for replayed step-boundary pressure or one provider-confirmed context
    * overflow. Both triggers price the latest durable routed request envelope.
    * Overflow bypasses the pressure threshold; when the last `request/context`
@@ -410,12 +443,10 @@ export class BasicCompactionEngine extends CompactionEngine {
       case 'context-overflow': {
         this.ctx.get('toolResultPruner')?.pruneSession(agent.session)
         const measurement = this.ctx.tokenMeter.measure(agent.session)
-        const policy = resolveTargetPolicy(this.config, target)
-        // Cap the span from the recorded window so the auxiliary call fits;
-        // overflow and output-cap retries halve this budget.
-        const overflowSpanBudget = loggedSummarizerSpanBudget(
-          agent.session, policy.maxTokens, policy.summarizerEnvelopeReserve, policy.summarizerSpanCeiling,
-        )
+        // Cap the span from the summarizing route's window so the auxiliary call
+        // fits; overflow and output-cap retries halve this budget.
+        const pendingOverflowBudget = this.summarySpanBudget(agent, signal)
+        const overflowSpanBudget = typeof pendingOverflowBudget === 'number' ? pendingOverflowBudget : await pendingOverflowBudget
         const range = selectCompactableRange(agent.session, measurement, 0, overflowSpanBudget)
         if (range === null) return null
         return this.compactRegion(range.start, range.end, agent, signal, overflowSpanBudget)
@@ -547,11 +578,9 @@ export class BasicCompactionEngine extends CompactionEngine {
           operationSignal.throwIfAborted()
           const prune = this.ctx.get('toolResultPruner')
           if (prune !== undefined) prune.pruneSession(agent.session)
-          const target = routedTarget(agent.session)
-          const policy = target === undefined ? this.config : resolveTargetPolicy(this.config, target)
-          const spanBudget = loggedSummarizerSpanBudget(
-            agent.session, policy.maxTokens, policy.summarizerEnvelopeReserve, policy.summarizerSpanCeiling,
-          )
+          const pendingSpanBudget = this.summarySpanBudget(agent, operationSignal)
+          // Await only a switched route's window so the common path keeps its admission ordering.
+          const spanBudget = typeof pendingSpanBudget === 'number' ? pendingSpanBudget : await pendingSpanBudget
           const range = selectCompactableRange(
             agent.session,
             this.ctx.tokenMeter.measure(agent.session),

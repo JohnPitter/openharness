@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
+import SessionStore from '@deepseek-ai/dsh-session'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
@@ -19,6 +21,9 @@ import {
 
 async function mount(preset = 'workflow'): Promise<Context> {
   const ctx = new Context()
+  // SystemPrompt injects sessionProjections, which reads the session store.
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
@@ -141,12 +146,12 @@ describe('workflow orchestrator tool restriction', () => {
     const ctx = await mount()
     const parent = await mint(ctx, 'parent')
     const child = await mint(ctx, 'child')
-    applyChildComposition(child.ctx, parent, {})
+    await applyChildComposition(child.ctx, parent, {})
     const assembled = await child.ctx.systemPrompt.assemble({ scope: child })
     expect(assembled.sections.some(section => section.text === WORKFLOW_WORKER_PERSONA)).toBe(true)
 
     const named = await mint(ctx, 'named')
-    applyChildComposition(named.ctx, parent, { persona: 'You are the named child.' })
+    await applyChildComposition(named.ctx, parent, { persona: 'You are the named child.' })
     const namedAssembled = await named.ctx.systemPrompt.assemble({ scope: named })
     expect(namedAssembled.sections.some(section => section.text === 'You are the named child.')).toBe(true)
     expect(namedAssembled.sections.some(section => section.text === WORKFLOW_WORKER_PERSONA)).toBe(false)
@@ -158,7 +163,7 @@ describe('workflow worker route inherit', () => {
     const ctx = await mount()
     ctx.provide('llm', { providerMetering: (provider: string) => provider === 'zai' ? 'requests' : 'tokens' })
     const parent = await mint(ctx, 'parent')
-    Object.assign(parent, { options: { provider: 'zai', model: 'glm-4.5' } })
+    Object.assign(parent, { options: { provider: 'zai', model: 'glm-4.5' }, model: { current: () => ({ provider: 'zai', model: 'glm-4.5' }) } })
     expect(() => resolveChildAgentOptions(parent, undefined, 1)).toThrow(WorkflowWorkerRequiredError)
   })
 
@@ -166,7 +171,7 @@ describe('workflow worker route inherit', () => {
     const ctx = await mount()
     ctx.provide('llm', { providerMetering: () => 'tokens' })
     const parent = await mint(ctx, 'parent')
-    Object.assign(parent, { options: { provider: 'deepseek-official', model: 'deepseek-chat' } })
+    Object.assign(parent, { options: { provider: 'deepseek-official', model: 'deepseek-chat' }, model: { current: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }) } })
     expect(resolveChildAgentOptions(parent, undefined, 1)).toMatchObject({
       provider: 'deepseek-official',
       model: 'deepseek-chat',
@@ -181,7 +186,7 @@ describe('workflow worker route inherit', () => {
       currentWorkerSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }),
     })
     const parent = await mint(ctx, 'parent')
-    Object.assign(parent, { options: { provider: 'zai', model: 'glm-4.5' } })
+    Object.assign(parent, { options: { provider: 'zai', model: 'glm-4.5' }, model: { current: () => ({ provider: 'zai', model: 'glm-4.5' }) } })
     expect(resolveChildAgentOptions(parent, undefined, 1)).toMatchObject({
       provider: 'deepseek-official',
       model: 'deepseek-chat',
@@ -192,7 +197,7 @@ describe('workflow worker route inherit', () => {
     const ctx = await mount()
     ctx.provide('llm', { providerMetering: () => 'requests' })
     const parent = await mint(ctx, 'parent')
-    Object.assign(parent, { options: { provider: 'zai', model: 'glm-4.5' } })
+    Object.assign(parent, { options: { provider: 'zai', model: 'glm-4.5' }, model: { current: () => ({ provider: 'zai', model: 'glm-4.5' }) } })
     expect(resolveChildAgentOptions(parent, { provider: 'openai', model: 'gpt-5' }, 1)).toMatchObject({
       provider: 'openai',
       model: 'gpt-5',

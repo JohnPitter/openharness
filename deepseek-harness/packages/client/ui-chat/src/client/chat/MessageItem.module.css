@@ -81,16 +81,6 @@
   padding: 2px 0;
 }
 
-/* A running compaction marker: the header row without a disclosure, above
-   its progress bar. */
-.compactionRunning {
-  display: flex;
-  align-items: center;
-  height: var(--dsh-compaction-header-height);
-  min-width: 0;
-  color: var(--dsw-alias-label-tertiary);
-}
-
 .compactionButton {
   display: flex;
   align-items: center;
@@ -298,6 +288,15 @@
 .turnErrorCode {
   color: var(--dsw-alias-label-tertiary);
   font: var(--dsw-font-markdown-code-block-small);
+}
+
+/* OpenHarness: an expanded milestone body, indented under the title, which
+   starts at leading (16 + delta) + gap 6. */
+.milestoneBody {
+  padding: 4px 0 4px calc(22px + var(--dsh-content-font-delta, 0px));
+  color: var(--dsw-alias-label-tertiary);
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
 }
 
 .continueButton {

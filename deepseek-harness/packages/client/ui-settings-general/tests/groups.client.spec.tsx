@@ -21,6 +21,7 @@ import {
   WELCOME_NOTICE_ACK_FIELD, WELCOME_NOTICE_SETTINGS_NAMESPACE, WELCOME_NOTICE_VERSION,
 } from '../../ui-settings-models/src/onboarding-copy.ts'
 import type { GeneralSectionInjected } from '../src/client/GeneralSection.tsx'
+import accountManifest from '../../ui-settings-account/package.json' with { type: 'json' }
 
 // jsdom has no scrolling implementation; Settings navigation uses the browser API.
 const originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView')
@@ -48,9 +49,16 @@ function NullRow() { return null }
 function LegacyRow() { return <span>Legacy general preference</span> }
 function DisplayRow() { return <span>Targeted display preference</span> }
 
+/**
+ * OpenHarness ships the web composition with `ui-settings-account` disabled;
+ * this spec opens Settings through its account menu, so it re-adds that row.
+ */
+const ACCOUNT = '@deepseek-ai/dsh-client-ui-settings-account'
+
 const it = createClientTest({
   roster: ClientRoster.of([
     ...webApp.rows,
+    { name: ACCOUNT, inject: accountManifest.dsh.client.inject, immediately: false },
     { name: GROUP_OWNER, inject: [], immediately: false },
     { name: ROW_OWNER, inject: [], immediately: false },
   ]),

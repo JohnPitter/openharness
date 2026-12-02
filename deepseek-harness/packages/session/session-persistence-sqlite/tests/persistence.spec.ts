@@ -13,6 +13,8 @@ runPersistenceContract('sqlite', async () => {
   return {
     persistence: backend.persistence,
     dispose: () => backend.context.fiber.dispose(),
+    // OpenHarness: SQLite keeps the base `delete` refusal; the product composes JSONL.
+    deletes: false,
     reopen: async () => {
       const reopened = await fixture.mount('sqlite')
       return { persistence: reopened.persistence, dispose: () => reopened.context.fiber.dispose() }

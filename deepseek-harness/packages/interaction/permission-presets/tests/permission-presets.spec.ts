@@ -481,7 +481,8 @@ describe('PermissionPresetService.setPreset', () => {
     expect(ctx.permissionPresets.setPreset({ sessionId: session.id, preset: 'danger-full-access' }))
       .toEqual({ currentValue: 'danger-full-access' })
     expect(ctx.permissionPresets.current(session)).toBe('danger-full-access')
-    expect(session.snapshotEvents().at(-1)).toMatchObject({ type: 'approval/policy', data: { policy: 'never' } })
+    // OpenHarness: danger-full-access auto-approves (`always`), not upstream `never`.
+    expect(session.snapshotEvents().at(-1)).toMatchObject({ type: 'approval/policy', data: { policy: 'always' } })
   })
 
   it('selecting the preset already in effect writes nothing', async () => {

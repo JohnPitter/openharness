@@ -1,6 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import SkillRegistry, { isModelInvocable } from '@deepseek-ai/dsh-skill'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import {
@@ -13,6 +14,7 @@ describe('ui-model-selection host J-space', () => {
   it('injects the protocol until the live toggle is off', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt).await()
     const live = await liveConfig(ctx, plugin)
     expect(renderPrompt(await ctx.systemPrompt.assemble())).toContain(JSPACE_PROTOCOL)
@@ -26,6 +28,7 @@ describe('ui-model-selection host J-space', () => {
   it('keeps the protocol on by default', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt).await()
     await ctx.plugin(plugin).await()
     expect(renderPrompt(await ctx.systemPrompt.assemble())).toContain(JSPACE_PROTOCOL)
@@ -34,6 +37,7 @@ describe('ui-model-selection host J-space', () => {
   it('hides j-space from model invocation while the toggle is off', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt).await()
     await ctx.plugin(SkillRegistry).await()
     ctx.skills.register({
@@ -64,6 +68,7 @@ describe('ui-model-selection host J-space', () => {
   it('omits the protocol on a Workflow planner and keeps it on a worker', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt).await()
     await ctx.plugin(plugin).await()
     const planner = {

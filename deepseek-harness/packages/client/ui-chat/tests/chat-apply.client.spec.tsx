@@ -85,6 +85,8 @@ async function bench() {
     'conversation.approval.detail': { kind: 'single', scope: 'session' },
     'settings.general.group.display.item': { kind: 'list', scope: 'root' },
     'settings.general.group.interaction.item': { kind: 'list', scope: 'root' },
+    // OpenHarness rows live in the untitled General group.
+    'settings.general.item': { kind: 'list', scope: 'root' },
   }, (_props: { renderSlot?: unknown }) => null)
   const conversation = await runtime.mount({
     inject: [...injectConversation],

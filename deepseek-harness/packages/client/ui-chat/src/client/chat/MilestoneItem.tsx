@@ -36,7 +36,7 @@ export const MilestoneNodeView = memo(function MilestoneNodeView({ node, t }: Ch
         <span className={css.compactionSep} aria-hidden />
         <span className={css.compactionSummary}>{data.title}</span>
       </button>
-      {expanded && <div className={css.compactionBody}><MarkdownText text={data.body} labels={labels} /></div>}
+      {expanded && <div className={css.milestoneBody}><MarkdownText text={data.body} labels={labels} /></div>}
     </div>
   )
 })

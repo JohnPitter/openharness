@@ -2415,9 +2415,7 @@ describe('OpenHarness adapter families', () => {
       readOnly={false}
       onClose={() => {}}
     />)
-    const summary = document.querySelector('summary')
-    if (summary === null) throw new Error('no customized fold')
-    fireEvent.click(summary)
+    // The Base URL field sits in the main form since 0.2.3 (no customized fold).
     expect(screen.getByLabelText<HTMLInputElement>(en.baseUrl).placeholder).toBe('https://api.kimi.com/coding/v1')
     fireEvent.click(screen.getByText(en.fetchModels))
     await waitFor(() => {

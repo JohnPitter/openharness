@@ -22,10 +22,10 @@ function text(result: { content: { type: string; text?: string }[] }): string {
 async function setup(): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(tool)
   return ctx
 }
@@ -175,10 +175,10 @@ describe('dsh-tool-milestone', () => {
   it('unregisters the tool when its contributing fiber is disposed', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(SessionProjectionRegistry)
     const fiber = await ctx.plugin(tool)
     expect(ctx.tools.getAll().some(s => s.name === 'milestone_write')).toBe(true)
     await fiber.dispose()

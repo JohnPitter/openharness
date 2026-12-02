@@ -46,6 +46,11 @@ export interface ContractBackend extends ContractBackendInstance {
    * simulating a crash mid-write. Enables the torn-tail tests.
    */
   corruptTail?: (id: SessionId, cwd: string | undefined) => Promise<void>
+  /**
+   * False for a backend that keeps the base refusal of `delete` (the
+   * OpenHarness session-delete RPC); the delete test then self-skips.
+   */
+  deletes?: false
 }
 
 /** Build a minimal {@link SessionHeader} for a session id. */
@@ -613,7 +618,12 @@ export function runPersistenceContract(name: string, make: () => Promise<Contrac
     })
 
     it('delete removes a materialized session and is idempotent for an unknown id', async () => {
-      const { persistence, dispose } = await make()
+      const backend = await make()
+      const { persistence, dispose } = backend
+      if (backend.deletes === false) {
+        await dispose()
+        return
+      }
       try {
         const m = meta('to-delete', '/work')
         const writer = await persistence.create(m)

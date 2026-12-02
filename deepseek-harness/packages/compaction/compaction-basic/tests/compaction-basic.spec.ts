@@ -128,6 +128,7 @@ function createContext(contextWindow = 1_000): Context {
 function createRequestMeteredContext(contextWindow = 1_000): Context {
   const ctx = new Context()
   void new LlmRuntime(ctx)
+  new SessionProjectionRegistry(ctx)
   void new TokenMeter(ctx)
   ctx.llm.registerAdapter([MODEL, 'actual', 'unlisted-provider'], new RequestMeteredAdapter(contextWindow))
   return ctx
@@ -1123,6 +1124,7 @@ describe('pressure measurement and retention', () => {
   it('compacts the real 272K session using the production summarizer cap', async () => {
     const ctx = new Context()
     void new LlmRuntime(ctx)
+    new SessionProjectionRegistry(ctx)
     void new TokenMeter(ctx)
     const adapter = new SummaryAdapter(272_000)
     ctx.llm.registerAdapter([MODEL], adapter)
