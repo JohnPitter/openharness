@@ -285,14 +285,20 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
   const [dismissedSetup, setDismissedSetup] = useState<ReadonlySet<string>>(() => new Set())
   const [oauthLoggedIn, setOauthLoggedIn] = useState<ReadonlySet<string>>(() => new Set())
 
+  // Re-read the sign-ins when the store publishes another directory or the
+  // open editor changes. The dependency is the store's own rows: `state.rows`
+  // is rebuilt on every render, so keying on it re-ran this effect after each
+  // answer it set, a request loop for as long as the page stayed open.
+  const directory = snapshot.rows
   useEffect(() => {
     let stale = false
-    void fetchOauthStatus().then((snapshot) => {
-      if (stale || snapshot === undefined) return
-      setOauthLoggedIn(new Set(snapshot.providers.filter(entry => entry.loggedIn).map(entry => entry.id)))
+    void fetchOauthStatus().then((status) => {
+      if (stale || status === undefined) return
+      const next = new Set(status.providers.filter(entry => entry.loggedIn).map(entry => entry.id))
+      setOauthLoggedIn(current => current.size === next.size && [...next].every(id => current.has(id)) ? current : next)
     })
     return () => { stale = true }
-  }, [state.rows, editing?.provider])
+  }, [directory, editing?.provider])
 
   const announceSaved = (target: ProviderIdentity): void => {
     // Announced only once the refreshed directory is in the snapshot the
