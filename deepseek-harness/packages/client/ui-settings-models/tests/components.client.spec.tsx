@@ -436,6 +436,34 @@ const TEAM_TARGET = { provider: 'team-gateway', displayName: 'Team Gateway' }
 const BUNDLE_TARGET = { provider: 'bundle-gateway', displayName: 'Bundle Gateway' }
 
 describe('ModelsSection', () => {
+  it('reads the OAuth sign-ins once per published directory, not once per render', async () => {
+    // Both host routes answer, as in the shell; the section once re-fetched
+    // after every answer it rendered, about 190 round trips a second per route.
+    const status = vi.fn(async (input: string) => new Response(JSON.stringify({
+      authPath: '/home/pi-ai-oauth.json',
+      providers: String(input).includes('cursor') ? [] : [{ id: 'openai', name: 'OpenAI', loggedIn: true, methods: ['browser'] }],
+    }), { status: 200, headers: { 'content-type': 'application/json' } }))
+    vi.stubGlobal('fetch', status)
+    const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 50)) })
+    try {
+      const { controller } = await mountSection()
+      await settle()
+      expect(status).toHaveBeenCalledTimes(2)
+      await settle()
+      expect(status).toHaveBeenCalledTimes(2)
+      // A refreshed directory asks once more; the same sign-ins keep the page as it was.
+      const before = controller.store.getSnapshot().rows
+      await act(async () => { await controller.load() })
+      expect(controller.store.getSnapshot().rows).not.toBe(before)
+      await settle()
+      expect(status).toHaveBeenCalledTimes(4)
+      await settle()
+      expect(status).toHaveBeenCalledTimes(4)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('lays out a pi-ai provider row as a pi-ai route with the config it runs with, and offers no removal', async () => {
     const { controller, mutate } = await mountFace(await withProviderRows())
     const rows = new Map(controller.store.getSnapshot().rows.map(row => [row.entry.provider, row]))
