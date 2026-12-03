@@ -135,6 +135,27 @@ func resumeProcessThreads(pid uint32) {
 	}
 }
 
+// processCreationTime devolve o instante de criação (FILETIME) de um pid vivo.
+func processCreationTime(pid int) (int64, bool) {
+	if pid <= 0 {
+		return 0, false
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return 0, false
+	}
+	defer windows.CloseHandle(h)
+	var code uint32
+	if err := windows.GetExitCodeProcess(h, &code); err != nil || code != 259 { // STILL_ACTIVE
+		return 0, false
+	}
+	var created, exited, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(h, &created, &exited, &kernel, &user); err != nil {
+		return 0, false
+	}
+	return created.Nanoseconds(), true
+}
+
 func terminatePID(pid uint32) {
 	if pid == 0 || pid == 4 || pid == uint32(os.Getpid()) {
 		return
@@ -228,8 +249,10 @@ func pathUnderRoot(path, root string) bool {
 }
 
 // killSidecarNodes encerra qualquer processo cujo executável vive sob Root
-// (node.exe do runtime e helpers extraídos). Sem isso o overlay/unlink do
-// libvips falha com Access is denied, e o fechar da janela deixa órfãos.
+// (helpers extraídos do runtime, como ripgrep; até a 0.3.x também o node.exe
+// embutido). Sem isso o overlay/unlink falha com Access is denied, e o fechar
+// da janela deixa órfãos. O sidecar em si (Node do sistema) sai pelo job
+// object e por killRecordedSidecar.
 func killSidecarNodes(root string) {
 	if root == "" {
 		return

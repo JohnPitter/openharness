@@ -1,8 +1,9 @@
 name: Release
 
-# Builds openharness.exe on Windows (embedded harness runtime + node.exe +
-# Wails shell) and publishes it on the GitHub Release under the exact asset
-# name the auto-updater looks for. A release is published when:
+# Builds openharness.exe on Windows (embedded harness runtime + Wails shell;
+# the exe runs the harness on the user's installed Node.js) and publishes it
+# on the GitHub Release under the exact asset name the auto-updater looks for.
+# A release is published when:
 #   - a `v*.*.*` tag is pushed, or
 #   - main receives a version (internal/update/update.go) that has no release
 #     yet; the release job then creates the `v<version>` tag on that commit.
@@ -99,7 +100,7 @@ jobs:
       - name: Enable pnpm
         run: corepack enable
       - name: Stage the embedded runtime
-        run: node scripts/stage-runtime.mjs --node "$((Get-Command node).Source)"
+        run: node scripts/stage-runtime.mjs
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0
       - name: Build exe

@@ -4,8 +4,7 @@ package sidecar
 
 import _ "embed"
 
-//go:embed assets/node.exe
-var nodeExe []byte
-
+// O node.exe não é mais embutido: o sidecar roda no Node.js do sistema.
+//
 //go:embed assets/dsh-runtime.zip
 var runtimeZip []byte

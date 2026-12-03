@@ -2,7 +2,8 @@
 
 App desktop (Wails v2) que empacota o **DeepSeek Harness** original (TypeScript,
 `deepseek-harness/`) num único `.exe` Windows: o harness roda como sidecar local
-(node.exe embutido + árvore de runtime buildada) e a UI web oficial
+(árvore de runtime buildada, rodando no **Node.js instalado no sistema** — o exe
+não embute mais `node.exe`) e a UI web oficial
 (`apps/web`) é exibida num iframe dentro do shell.
 
 **Base upstream:** `dsh-v0.2.3-alpha.3` (github.com/deepseek-ai/deepseek-harness).
@@ -115,17 +116,42 @@ O que o `0.2.3-alpha.3` mudou e o fork teve de acompanhar:
 ```
 main.go                 entrypoint Wails (janela frameless)
 internal/
-  sidecar/              Manager: extrai assets embutidos para
-                        %LOCALAPPDATA%\openharness\runtime (stamp por conteúdo:
-                        CRC dos arquivos do zip + hash do node.exe — rezip sem
-                        mudar arquivos reusa o cache), sobe `node lib/bin.js web
+  sidecar/              Manager: extrai o zip embutido para <dados>\runtime
+                        (stamp `v3:` por conteúdo: CRC dos arquivos do zip —
+                        rezip sem mudar arquivos reusa o cache; o node.exe
+                        legado da 0.3.x na pasta runtime é apagado na
+                        extração), sobe `<node do sistema> lib/bin.js web
                         --no-open --host 127.0.0.1 --port 0`, captura a URL do stdout
                         ("dsh web: http://...?token=..."; o stdout é drenado
                         a vida toda e o stderr guarda só 64 KiB), DSH_HOME isolado em
-                        %LOCALAPPDATA%\openharness\dsh-home
-  sidecar/assets/       node.exe + dsh-runtime.zip (embed via go:embed; NÃO
-                        commitar — ver .gitignore; gerados pelo pipeline abaixo)
-  app/                  bindings Wails: HarnessState, RestartHarness,
+                        <dados>\dsh-home. PATH do sidecar: node_modules\.bin,
+                        pasta do Node, PATH herdado, PATH do registro que faltar.
+                        Boot: fase + tempo em `Status()`; aviso de lentidão
+                        após 45 s com o fim do stderr; limite máximo de 10 min
+                        com o processo vivo; morte antes da URL = erro com
+                        código de saída + fim do stderr. `sidecar.pid` (pid +
+                        instante de criação) deixa o próximo boot matar um
+                        sidecar órfão (o node não vive mais sob <dados>)
+  sidecar/assets/       dsh-runtime.zip (embed via go:embed; NÃO commitar —
+                        ver .gitignore; gerado pelo pipeline abaixo)
+  nodejs/               acha o node.exe: PATH do processo → PATH de máquina/
+                        usuário do registro (app aberto pelo Explorer herda PATH
+                        velho) → pastas padrão (Program Files\nodejs,
+                        nvm-windows, Volta, fnm, Scoop); sonda cada um com
+                        `node -p` (versão, arch, execPath) e fica com o
+                        primeiro dentro de `EngineRange` (= `engines.node` do
+                        harness, `^24.22.3 || >=26.13.1`; um teste compara) e x64
+  prereq/               checagem antes do sidecar: Node.js obrigatório; Git
+                        opcional (workspace-changes devolve null sem git). Não
+                        listados por não serem obrigatórios: o shell cai no
+                        Windows PowerShell do sistema, ripgrep e
+                        typescript-language-server vêm no runtime, WebView2 é
+                        tratado pelo Wails
+  syspath/, datadir/    PATH do registro com %VAR% expandido; pasta de dados
+                        (`OPENHARNESS_DATA_DIR` ou %LOCALAPPDATA%\openharness)
+  app/                  bindings Wails: HarnessState (url | error | prereq |
+                        fase + tempo + limite + fim do stderr),
+                        RecheckPrerequisites, RestartHarness,
                         EnableRemote / DisableRemote (túnel + QR)
   harnessproxy/         reverse proxy autenticado para o dsh web: resgata o
                         `?token=` uma vez e anexa o cookie `dsh-auth-*`
@@ -140,7 +166,10 @@ internal/
                         como no desktop
 frontend/dist/          shell estático (sem build step): titlebar própria
                         (logo, --wails-draggable, min/max/close via runtime
-                        Wails) + iframe full-bleed para a URL do harness
+                        Wails) + tela de pré-requisitos (status, versão achada
+                        x exigida, Baixar, Verificar novamente) + tela de boot
+                        (fase, tempo, progresso da extração, aviso de lentidão)
+                        + iframe full-bleed para a URL do harness
 build/appicon.png       mascote 3D transparente (cabeça no anel azul + nós verdes, sem placa); windows/icon.ico idem
 ```
 
@@ -152,10 +181,11 @@ o runtime precisa de arquivos REAIS em disco (por isso extração, não SEA/pkg)
 Automatizado em `scripts/stage-runtime.mjs` (build com a marca → `pnpm deploy`
 → materialização via `scripts/build-exe-for-python-sdk-staging.ts` do upstream →
 pacotes workspace faltantes + `dsh-web-frontend/dist` → smoke do `dsh web` →
-zip determinístico por `tools/zipruntime` → `--node` copia o `node.exe`). Ele
+zip determinístico por `tools/zipruntime`; nenhum `node.exe` é empacotado). Ele
 também fecha as dependências workspace (inclusive peers) que o deploy omite,
 gera shims relocáveis de `typescript-language-server` em `node_modules/.bin`
-(usam o `node.exe` embutido; sem eles nenhum preset com LSP cria sessão) e
+(chamam `node`, que o sidecar resolve pela pasta do Node do sistema logo depois
+do `.bin` no PATH; sem eles nenhum preset com LSP cria sessão) e
 falha se algum pacote `@deepseek-ai/*` staged não resolver suas dependências.
 Os passos manuais abaixo descrevem o que ele faz.
 
@@ -182,7 +212,7 @@ pnpm --filter @deepseek-ai/dsh deploy --legacy --prod `
 # deploy --prod pode remover devDependencies e deixar vírgula residual
 # (Node recusa com ERR_INVALID_PACKAGE_CONFIG).
 # zipar dsh-runtime -> internal/sidecar/assets/dsh-runtime.zip
-# copiar node.exe -> internal/sidecar/assets/node.exe
+# (sem node.exe: o exe usa o Node do sistema)
 ```
 
 ## Rebrand (deepseek → openharness)
@@ -332,14 +362,18 @@ para `dsh-web-frontend/dist` antes de rezipar. Não confie em hardlink.
 ```powershell
 wails generate module                              # regera frontend/wailsjs
 Copy-Item -Recurse -Force frontend\wailsjs frontend\dist\wailsjs   # bindings vivem DENTRO do embed
-wails build   # gera build/bin/openharness.exe (~158 MB com assets embutidos)
+wails build   # gera build/bin/openharness.exe (runtime zip embutido; sem node.exe)
 wails dev     # desenvolvimento (requer assets já gerados)
 go vet ./...  # lint
 ```
 
 ## Notas
 
-- Primeira execução extrai o runtime para `%LOCALAPPDATA%\openharness\runtime`. Rebuilds do exe só extraem de novo se o conteúdo do runtime ou do `node.exe` mudou (não o hash bruto do zip).
+- Primeira execução extrai o runtime para `%LOCALAPPDATA%\openharness\runtime`. Rebuilds do exe só extraem de novo se o conteúdo do runtime mudou (não o hash bruto do zip).
+- **Node.js do sistema (pré-requisito):** o exe não embute nem extrai `node.exe`. Faixa = `engines.node` do harness (`^24.22.3 || >=26.13.1`, x64; a linha 25 fica fora). Os addons nativos win32-x64 do runtime (sharp, koffi, node-pty, tree-sitter, sherpa-onnx, frame-forwarding, require-builtin) são N-API; o `node-addon-require-builtin` também referencia símbolos C++ do V8, carregados por delay-load com sondagem da versão em runtime (`napi-v9`, `node >=20`) — sem trava de major além do `engines`. Testado com 24.22.3; 26.x não verificado. Num upgrade do upstream, `TestEngineRangeMatchesHarness` falha se o `engines` mudar: ajuste `internal/nodejs` (`EngineRange`, `spans`, `Requirement`).
+- **Tela de pré-requisitos:** antes do sidecar o app checa o que é obrigatório; faltando, mostra cada item (OK / Falta / Versão antiga / Arquitetura errada, versão achada x exigida, link oficial) e **Verificar novamente** refaz a busca sem reiniciar (o PATH do registro entra na busca, então instalar o Node com o app aberto funciona). Quem atualiza pelo auto-update sem Node cai nessa tela, não num erro.
+- **`OPENHARNESS_DATA_DIR`** redireciona a base inteira (runtime, dsh-home, webview, cloudflared, `sidecar.pid`) e separa o lock de instância única — para testar um exe sem tocar nos dados reais, ao lado do app de uso diário. **`OPENHARNESS_NODE_DIRS`** (pastas separadas por `;`) substitui toda a busca do Node (nem PATH, nem registro, nem pastas padrão): aponte para uma pasta vazia para ver a tela de pré-requisitos e copie um `node.exe` para lá antes de **Verificar novamente**.
+- **Boot lento:** o processo vivo não é morto em 120 s. A tela mostra a fase e o tempo; depois de 45 s avisa que está lento e mostra o fim do stderr; o limite máximo é 10 min (5× o antigo: folga para máquina carregada, sem esperar para sempre um sidecar travado). Morte antes da URL ou o limite viram erro com código de saída (NTSTATUS em hex) e as últimas linhas do stderr (tokens de URL mascarados).
 - A chave da API se configura na própria UI do harness (settings) ou via
   `DEEPSEEK_API_KEY` / `KIMI_API_KEY` / `ANTHROPIC_API_KEY` /
   `CLAUDE_CODE_OAUTH_TOKEN` / `OPENAI_API_KEY` / `CODEX_ACCESS_TOKEN` /

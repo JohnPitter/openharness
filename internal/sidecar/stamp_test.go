@@ -36,19 +36,18 @@ func TestContentStampStableAcrossRezip(t *testing.T) {
 		"lib/bin.js": []byte("console.log('ok')"),
 		"a.txt":      []byte("hello"),
 	}
-	node := []byte("fake-node")
-	a, err := contentStamp(node, zipWith(t, files, time.Unix(1_700_000_000, 0)))
+	a, err := contentStamp(zipWith(t, files, time.Unix(1_700_000_000, 0)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := contentStamp(node, zipWith(t, files, time.Unix(1_800_000_000, 0)))
+	b, err := contentStamp(zipWith(t, files, time.Unix(1_800_000_000, 0)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if a != b {
 		t.Fatalf("rezip with new timestamps changed stamp:\n%s\n%s", a, b)
 	}
-	c, err := contentStamp(node, zipWith(t, map[string][]byte{
+	c, err := contentStamp(zipWith(t, map[string][]byte{
 		"lib/bin.js": []byte("console.log('changed')"),
 		"a.txt":      []byte("hello"),
 	}, time.Unix(1_700_000_000, 0)))
@@ -57,13 +56,6 @@ func TestContentStampStableAcrossRezip(t *testing.T) {
 	}
 	if a == c {
 		t.Fatal("changed zip contents kept the same stamp")
-	}
-	d, err := contentStamp([]byte("other-node"), zipWith(t, files, time.Unix(1_700_000_000, 0)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a == d {
-		t.Fatal("changed node.exe kept the same stamp")
 	}
 }
 
@@ -77,9 +69,6 @@ func TestRuntimeReady(t *testing.T) {
 	}
 	if runtimeReady(dir, "abc") {
 		t.Fatal("stamp-only dir reported ready")
-	}
-	if err := os.WriteFile(filepath.Join(dir, "node.exe"), []byte("n"), 0o755); err != nil {
-		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "dsh-runtime", "lib"), 0o755); err != nil {
 		t.Fatal(err)
@@ -105,7 +94,7 @@ func TestUnzipRuntimeStripsPrefix(t *testing.T) {
 		t.Fatal("expected zip prefix")
 	}
 	dir := t.TempDir()
-	if err := unzipRuntime(data, dir); err != nil {
+	if err := unzipRuntime(data, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "dsh-runtime", "lib", "bin.js")); err != nil {
@@ -122,7 +111,7 @@ func TestUnzipRuntimeWithoutPrefix(t *testing.T) {
 		"package.json": []byte(`{}`),
 	}, time.Unix(1, 0))
 	dir := t.TempDir()
-	if err := unzipRuntime(data, dir); err != nil {
+	if err := unzipRuntime(data, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "dsh-runtime", "lib", "bin.js")); err != nil {
@@ -163,7 +152,7 @@ func TestZipEntryUnchangedSkipsRewrite(t *testing.T) {
 		"dsh-runtime/package.json": []byte(`{"name":"dsh"}`),
 	}, time.Unix(1, 0))
 	dir := t.TempDir()
-	if err := unzipRuntime(data, dir); err != nil {
+	if err := unzipRuntime(data, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(dir, "dsh-runtime", "lib", "bin.js")
@@ -172,7 +161,7 @@ func TestZipEntryUnchangedSkipsRewrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	time.Sleep(15 * time.Millisecond)
-	if err := unzipRuntime(data, dir); err != nil {
+	if err := unzipRuntime(data, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	after, err := os.Stat(bin)
@@ -189,13 +178,13 @@ func TestUnzipRuntimeOverlaysChangedFile(t *testing.T) {
 	if err := unzipRuntime(zipWith(t, map[string][]byte{
 		"dsh-runtime/lib/bin.js":   []byte("old"),
 		"dsh-runtime/package.json": []byte(`{}`),
-	}, time.Unix(1, 0)), dir); err != nil {
+	}, time.Unix(1, 0)), dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := unzipRuntime(zipWith(t, map[string][]byte{
 		"dsh-runtime/lib/bin.js":   []byte("new-body"),
 		"dsh-runtime/package.json": []byte(`{}`),
-	}, time.Unix(2, 0)), dir); err != nil {
+	}, time.Unix(2, 0)), dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(dir, "dsh-runtime", "lib", "bin.js"))
@@ -208,15 +197,14 @@ func TestUnzipRuntimeOverlaysChangedFile(t *testing.T) {
 }
 
 func TestEnsureExtractedSelfHealsLegacyStampWithStaleFiles(t *testing.T) {
-	oldNode, oldZip := nodeExe, runtimeZip
-	defer func() { nodeExe, runtimeZip = oldNode, oldZip }()
-	nodeExe = []byte("node-bytes")
+	oldZip := runtimeZip
+	defer func() { runtimeZip = oldZip }()
 	runtimeZip = zipWith(t, map[string][]byte{
 		"dsh-runtime/lib/bin.js":   []byte("same-bin"),
 		"dsh-runtime/package.json": []byte(`{"name":"dsh"}`),
 		"dsh-runtime/node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js": []byte("new-index"),
 	}, time.Unix(2, 0))
-	stamp, err := contentStamp(nodeExe, runtimeZip)
+	stamp, err := contentStamp(runtimeZip)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,14 +237,13 @@ func TestEnsureExtractedSelfHealsLegacyStampWithStaleFiles(t *testing.T) {
 }
 
 func TestEnsureExtractedFastPathPreservesFiles(t *testing.T) {
-	oldNode, oldZip := nodeExe, runtimeZip
-	defer func() { nodeExe, runtimeZip = oldNode, oldZip }()
-	nodeExe = []byte("node-bytes")
+	oldZip := runtimeZip
+	defer func() { runtimeZip = oldZip }()
 	runtimeZip = zipWith(t, map[string][]byte{
 		"dsh-runtime/lib/bin.js":   []byte("bin"),
 		"dsh-runtime/package.json": []byte(`{}`),
 	}, time.Unix(1, 0))
-	stamp, err := contentStamp(nodeExe, runtimeZip)
+	stamp, err := contentStamp(runtimeZip)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,9 +281,8 @@ func TestEnsureExtractedFastPathPreservesFiles(t *testing.T) {
 }
 
 func TestInstallRuntimeDoesNotWriteStampAfterExtractionFailure(t *testing.T) {
-	oldNode, oldZip := nodeExe, runtimeZip
-	defer func() { nodeExe, runtimeZip = oldNode, oldZip }()
-	nodeExe = []byte("node-bytes")
+	oldZip := runtimeZip
+	defer func() { runtimeZip = oldZip }()
 	runtimeZip = []byte("not-a-zip")
 	dir := t.TempDir()
 	stampPath := filepath.Join(dir, stampFile)
@@ -316,37 +302,40 @@ func TestInstallRuntimeDoesNotWriteStampAfterExtractionFailure(t *testing.T) {
 	}
 }
 
-func TestWriteFileIfUnchanged(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "node.exe")
-	body := []byte("node-bytes")
-	if err := writeFileIfUnchanged(path, body, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.Stat(path)
+// Up to 0.3.x the runtime folder held the embedded node.exe; an update must
+// not leave those ~94 MB behind, and the extraction reports its progress.
+func TestInstallRuntimeDropsLegacyNodeAndCountsProgress(t *testing.T) {
+	oldZip := runtimeZip
+	defer func() { runtimeZip = oldZip }()
+	runtimeZip = zipWith(t, map[string][]byte{
+		"dsh-runtime/lib/bin.js":   []byte("bin"),
+		"dsh-runtime/package.json": []byte(`{}`),
+		"dsh-runtime/a.txt":        []byte("a"),
+	}, time.Unix(1, 0))
+	stamp, err := contentStamp(runtimeZip)
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(15 * time.Millisecond)
-	if err := writeFileIfUnchanged(path, body, 0o755); err != nil {
+	dir := filepath.Join(t.TempDir(), "runtime")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	after, err := os.Stat(path)
-	if err != nil {
+	legacy := filepath.Join(dir, "node.exe")
+	if err := os.WriteFile(legacy, []byte("old embedded node"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if !after.ModTime().Equal(before.ModTime()) {
-		t.Fatal("identical node.exe was rewritten")
-	}
-	if err := writeFileIfUnchanged(path, []byte("other-node"), 0o755); err != nil {
+	m := &Manager{Root: filepath.Dir(dir)}
+	if err := m.installRuntime(dir, stamp); err != nil {
 		t.Fatal(err)
 	}
-	got, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+		t.Fatalf("legacy node.exe still there: %v", err)
 	}
-	if string(got) != "other-node" {
-		t.Fatalf("got %q", got)
+	if !runtimeReady(dir, stamp) {
+		t.Fatal("runtime without node.exe must be ready")
+	}
+	if d, n := m.progress.done.Load(), m.progress.total.Load(); d != 3 || n != 3 {
+		t.Fatalf("progress = %d/%d, want 3/3", d, n)
 	}
 }
 

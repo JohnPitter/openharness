@@ -47,9 +47,47 @@
   #status .spinner { width: 28px; height: 28px; border: 3px solid var(--border);
     border-top-color: var(--accent); border-radius: 50%; animation: spin 0.9s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  #status .error { color: var(--error); white-space: pre-wrap; max-width: 70ch; }
-  #status button { background: var(--accent); color: #fff; border: none; border-radius: 8px;
-    padding: 8px 16px; cursor: pointer; }
+  #status .error { color: var(--error); white-space: pre-wrap; max-width: 90ch; max-height: 55vh;
+    overflow: auto; font-size: 13px; line-height: 1.45; }
+  #status button, #prereq button { background: var(--accent); color: #fff; border: none; border-radius: 8px;
+    padding: 8px 16px; cursor: pointer; font: inherit; font-size: 13px; }
+  #status button:disabled, #prereq button:disabled { opacity: .6; cursor: default; }
+  #status .sub { font-size: 12px; color: var(--muted); min-height: 1em; }
+  #status .progress { width: 320px; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+  #status .progress[hidden], #status .slow[hidden], #status .detail[hidden] { display: none; }
+  #status .progress .bar { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  #status .slow { max-width: 70ch; text-align: center; font-size: 13px; color: var(--text);
+    border: 1px solid var(--border); background: var(--panel); border-radius: 8px; padding: 10px 14px; }
+  #status .detail { max-width: 90ch; max-height: 30vh; overflow: auto; margin: 0; font-size: 12px;
+    color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 12px; white-space: pre-wrap; font-family: Consolas, 'Cascadia Mono', monospace; }
+
+  #prereq { flex: 1; overflow: auto; display: flex; justify-content: center; align-items: flex-start; padding: 48px 24px; }
+  #prereq[hidden] { display: none; }
+  #prereq .card { width: min(720px, 100%); }
+  #prereq h1 { font-size: 20px; font-weight: 600; margin: 0 0 6px; }
+  #prereq .lead { color: var(--muted); font-size: 13px; margin: 0 0 22px; line-height: 1.5; }
+  #prereq h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--muted); margin: 18px 0 8px; }
+  #prereq ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  #prereq li { display: flex; gap: 14px; align-items: flex-start; background: var(--panel);
+    border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  #prereq .badge { flex: none; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 3px 9px;
+    margin-top: 1px; white-space: nowrap; }
+  #prereq .st-ok .badge { background: rgba(61, 201, 122, .15); color: #3dc97a; }
+  #prereq .st-missing .badge, #prereq .st-broken .badge { background: rgba(255, 95, 107, .15); color: var(--error); }
+  #prereq .st-outdated .badge, #prereq .st-arch .badge { background: rgba(255, 176, 46, .15); color: #ffb02e; }
+  #prereq .optional.st-missing .badge { background: var(--border); color: var(--muted); }
+  #prereq .body { flex: 1; min-width: 0; font-size: 13px; line-height: 1.5; }
+  #prereq .name { font-weight: 600; font-size: 14px; }
+  #prereq .purpose { color: var(--muted); }
+  #prereq .kv { margin-top: 4px; }
+  #prereq .kv code { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 12px; word-break: break-all; }
+  #prereq .why { margin-top: 4px; color: var(--muted); font-size: 12px; }
+  #prereq .download { flex: none; color: var(--accent); font-size: 13px; text-decoration: none; margin-top: 1px; }
+  #prereq .download:hover { text-decoration: underline; }
+  #prereq .actions { display: flex; align-items: center; gap: 12px; margin-top: 22px; }
+  #prereq .note { color: var(--muted); font-size: 12px; }
 </style>
 </head>
 <body>
@@ -70,13 +108,34 @@
   <div id="status">
     <div class="spinner"></div>
     <div id="status-text">Iniciando o harness…</div>
+    <div id="status-sub" class="sub"></div>
+    <div id="status-progress" class="progress" hidden><div class="bar"></div></div>
+    <div id="status-slow" class="slow" hidden></div>
+    <pre id="status-detail" class="detail" hidden></pre>
   </div>
+  <section id="prereq" hidden>
+    <div class="card">
+      <h1>Antes de abrir o OpenHarness</h1>
+      <p class="lead">O OpenHarness roda o harness no Node.js instalado no seu computador. Instale o que
+        está marcado como faltando e clique em <b>Verificar novamente</b> — não precisa fechar o app.</p>
+      <h2>Obrigatório</h2>
+      <ul id="prereq-required"></ul>
+      <div id="prereq-optional-wrap">
+        <h2>Opcional</h2>
+        <ul id="prereq-optional"></ul>
+      </div>
+      <div class="actions">
+        <button type="button" id="btn-recheck">Verificar novamente</button>
+        <span class="note" id="recheck-note"></span>
+      </div>
+    </div>
+  </section>
   <iframe id="frame" hidden></iframe>
 </div>
 <script type="module">
-  import { WindowMinimise, WindowToggleMaximise, Quit } from '/wailsjs/runtime/runtime.js'
+  import { WindowMinimise, WindowToggleMaximise, Quit, BrowserOpenURL } from '/wailsjs/runtime/runtime.js'
   import {
-    HarnessState, RestartHarness, AppVersion, CheckForUpdate, ApplyUpdate,
+    HarnessState, RestartHarness, RecheckPrerequisites, AppVersion, CheckForUpdate, ApplyUpdate,
     EnableRemote, DisableRemote, NotifyTaskComplete, PreviewTaskCompleteSound,
   } from '/wailsjs/go/app/App.js'
 
@@ -127,34 +186,200 @@
     }
   })
 
+  const statusSub = document.getElementById('status-sub')
+  const statusProgress = document.getElementById('status-progress')
+  const statusSlow = document.getElementById('status-slow')
+  const statusDetail = document.getElementById('status-detail')
+  const spinner = status.querySelector('.spinner')
+  const prereq = document.getElementById('prereq')
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+  const fmtDur = (ms) => {
+    const s = Math.max(0, Math.floor((ms || 0) / 1000))
+    return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`
+  }
+  const fmtInt = (n) => Number(n || 0).toLocaleString('pt-BR')
+
+  function resetStatus(text) {
+    prereq.hidden = true
+    status.hidden = false
+    spinner.hidden = false
+    statusText.textContent = text
+    statusSub.textContent = ''
+    statusProgress.hidden = true
+    statusSlow.hidden = true
+    statusDetail.hidden = true
+    status.querySelectorAll('button').forEach((b) => b.remove())
+  }
+
+  function showPhase(s) {
+    statusProgress.hidden = true
+    statusSlow.hidden = true
+    statusDetail.hidden = true
+    if (s.phase === 'checking') {
+      statusText.textContent = 'Verificando os pré-requisitos…'
+      statusSub.textContent = ''
+      return
+    }
+    if (s.phase === 'extracting') {
+      statusText.textContent = 'Extraindo o runtime (só na primeira execução de cada versão)…'
+      const pct = s.total ? Math.floor((100 * s.done) / s.total) : 0
+      statusProgress.hidden = !s.total
+      statusProgress.firstElementChild.style.width = `${pct}%`
+      statusSub.textContent = s.total
+        ? `${fmtInt(s.done)} de ${fmtInt(s.total)} arquivos (${pct}%) · ${fmtDur(s.phaseMs)}`
+        : fmtDur(s.phaseMs)
+      return
+    }
+    statusText.textContent = 'Iniciando o harness…'
+    statusSub.textContent = s.phase === 'starting' ? fmtDur(s.phaseMs) : ''
+    if (s.slow) {
+      statusSlow.hidden = false
+      statusSlow.textContent = 'Está demorando mais que o normal — o computador pode estar ocupado ' +
+        `(builds, testes, antivírus). O harness continua subindo; o limite é ${fmtDur(s.limitMs)}.`
+      if (s.detail) {
+        statusDetail.hidden = false
+        statusDetail.textContent = `Últimas mensagens do harness:\n${s.detail}`
+      }
+    }
+  }
+
+  function showError(message) {
+    spinner.hidden = true
+    statusSub.textContent = ''
+    statusProgress.hidden = true
+    statusSlow.hidden = true
+    statusDetail.hidden = true
+    statusText.innerHTML = ''
+    const err = document.createElement('div')
+    err.className = 'error'
+    err.textContent = `Falha ao iniciar o harness:\n${message}`
+    statusText.appendChild(err)
+    const btn = document.createElement('button')
+    btn.textContent = 'Tentar novamente'
+    btn.onclick = async () => {
+      resetStatus('Reiniciando o harness…')
+      await RestartHarness()
+      poll()
+    }
+    status.appendChild(btn)
+  }
+
+  const STATUS_LABEL = {
+    ok: 'OK', missing: 'Falta', outdated: 'Versão antiga', arch: 'Arquitetura errada', broken: 'Não responde',
+  }
+
+  function renderItem(it) {
+    const li = document.createElement('li')
+    li.className = `st-${it.status}${it.required ? '' : ' optional'}`
+    const badge = document.createElement('span')
+    badge.className = 'badge'
+    badge.textContent = it.status === 'missing' && !it.required ? 'Não instalado' : (STATUS_LABEL[it.status] || it.status)
+    const body = document.createElement('div')
+    body.className = 'body'
+    const line = (cls, text) => {
+      const d = document.createElement('div')
+      d.className = cls
+      d.textContent = text
+      body.appendChild(d)
+      return d
+    }
+    line('name', it.name)
+    line('purpose', it.purpose)
+    if (it.found || it.path) {
+      const kv = line('kv', 'Encontrado: ')
+      if (it.found) {
+        const b = document.createElement('b')
+        b.textContent = it.found
+        kv.appendChild(b)
+      }
+      if (it.path) {
+        kv.appendChild(document.createTextNode(it.found ? ' em ' : ''))
+        const c = document.createElement('code')
+        c.textContent = it.path
+        kv.appendChild(c)
+      }
+    }
+    if (it.want) line('kv', `Exigido: ${it.want}`)
+    if (it.detail && it.status !== 'ok') line('why', it.detail)
+    li.append(badge, body)
+    if (it.url && it.status !== 'ok') {
+      const a = document.createElement('a')
+      a.className = 'download'
+      a.href = it.url
+      a.textContent = 'Baixar ↗'
+      a.title = it.url
+      a.onclick = (e) => { e.preventDefault(); BrowserOpenURL(it.url) }
+      li.appendChild(a)
+    }
+    return li
+  }
+
+  function showPrereq(report, checkedAt) {
+    status.hidden = true
+    prereq.hidden = false
+    const items = report.items || []
+    const req = document.getElementById('prereq-required')
+    const opt = document.getElementById('prereq-optional')
+    req.replaceChildren(...items.filter((i) => i.required).map(renderItem))
+    const optional = items.filter((i) => !i.required)
+    opt.replaceChildren(...optional.map(renderItem))
+    document.getElementById('prereq-optional-wrap').hidden = optional.length === 0
+    document.getElementById('recheck-note').textContent = checkedAt
+      ? `Verificado às ${checkedAt.toLocaleTimeString('pt-BR')} — ainda falta o que está marcado acima.`
+      : ''
+  }
+
+  let rechecking = false
+  const recheckBtn = document.getElementById('btn-recheck')
+  recheckBtn.onclick = async () => {
+    recheckBtn.disabled = true
+    recheckBtn.textContent = 'Verificando…'
+    rechecking = true
+    try {
+      await RecheckPrerequisites()
+    } finally {
+      poll()
+    }
+  }
+
   async function poll() {
     for (;;) {
-      const s = await HarnessState()
+      let s = {}
+      try {
+        s = await HarnessState()
+      } catch {
+        /* binding not ready yet */
+      }
       if (s.url) {
         frame.src = s.url
         frame.hidden = false
         status.hidden = true
+        prereq.hidden = true
         return
       }
       if (s.error) {
-        statusText.innerHTML = `<span class="error">Falha ao iniciar o harness:\n${s.error}</span>`
-        const btn = document.createElement('button')
-        btn.textContent = 'Tentar novamente'
-        btn.onclick = async () => {
-          btn.remove()
-          statusText.textContent = 'Reiniciando o harness…'
-          await RestartHarness()
-          poll()
-        }
-        status.appendChild(btn)
+        prereq.hidden = true
+        status.hidden = false
+        showError(s.error)
         return
       }
-      if (s.phase === 'extracting') {
-        statusText.textContent = 'Extraindo o runtime (só na primeira execução de cada versão)…'
-      } else {
-        statusText.textContent = 'Iniciando o harness…'
+      if (s.prereq) {
+        showPrereq(s.prereq, rechecking ? new Date() : null)
+        rechecking = false
+        recheckBtn.disabled = false
+        recheckBtn.textContent = 'Verificar novamente'
+        return
       }
-      await new Promise((r) => setTimeout(r, 150))
+      if (!prereq.hidden && !rechecking) {
+        /* keep the prerequisite screen until a check starts */
+      } else {
+        prereq.hidden = true
+        status.hidden = false
+        showPhase(s)
+      }
+      if (s.phase && s.phase !== 'checking') rechecking = false
+      await sleep(200)
     }
   }
   poll()

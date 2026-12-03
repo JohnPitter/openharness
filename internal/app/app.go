@@ -9,8 +9,10 @@ import (
 	"sync"
 
 	"openharness/internal/harnessproxy"
+	"openharness/internal/prereq"
 	"openharness/internal/remote"
 	"openharness/internal/sidecar"
+	"openharness/internal/syspath"
 	"openharness/internal/update"
 )
 
@@ -18,23 +20,49 @@ type App struct {
 	ctx     context.Context
 	manager *sidecar.Manager
 	remote  remote.Server
-	// mu guards url/err/manager/frame: the boot goroutine writes them while
-	// the frontend polls HarnessState from Wails' binding goroutines.
+	checker prereq.Checker
+	// mu guards url/err/manager/frame/missing/checking: the boot goroutine
+	// writes them while the frontend polls HarnessState from Wails' binding
+	// goroutines.
 	mu  sync.Mutex
 	url string // dsh web URL with its launch token (Remote proxies it)
 	err string
 	// frame serves the harness to the shell's iframe: the iframe is another
 	// site than the Wails page, so dsh web's SameSite cookie never sticks there.
 	frame *harnessproxy.Local
+	// missing holds the last prerequisite report while a required item is
+	// missing; the sidecar does not start until RecheckPrerequisites passes.
+	missing  *prereq.Report
+	checking bool
 }
 
-func (a *App) setResult(url string, err error) {
+// BootStatus é o que a tela de carregamento do shell consulta.
+type BootStatus struct {
+	URL       string         `json:"url,omitempty"`
+	Error     string         `json:"error,omitempty"`
+	Phase     string         `json:"phase,omitempty"` // checking | extracting | starting
+	ElapsedMs int64          `json:"elapsedMs,omitempty"`
+	PhaseMs   int64          `json:"phaseMs,omitempty"`
+	LimitMs   int64          `json:"limitMs,omitempty"`
+	Slow      bool           `json:"slow,omitempty"`
+	Detail    string         `json:"detail,omitempty"`
+	Done      int64          `json:"done,omitempty"`
+	Total     int64          `json:"total,omitempty"`
+	Prereq    *prereq.Report `json:"prereq,omitempty"`
+}
+
+// setResult records the outcome of m's boot, unless a restart replaced m.
+func (a *App) setResult(m *sidecar.Manager, url string, err error) {
 	var frame *harnessproxy.Local
 	if err == nil {
 		frame, err = harnessproxy.StartLocal(url)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.manager != m {
+		frame.Close()
+		return
+	}
 	if err != nil {
 		a.err = err.Error()
 		return
@@ -64,21 +92,56 @@ func New() (*App, error) {
 	return &App{manager: m}, nil
 }
 
-// Startup dispara a subida do harness em background; o frontend consulta
-// HarnessURL até receber a URL.
+// Startup dispara a checagem de pré-requisitos e a subida do harness em
+// background; o frontend consulta HarnessState até receber a URL.
 func (a *App) Startup(ctx context.Context) {
 	a.ctx = ctx
 	a.initNotifications()
+	a.mu.Lock()
+	a.checking = true
+	a.mu.Unlock()
+	go a.boot()
+}
+
+// boot confere os pré-requisitos e, com todos os obrigatórios presentes, sobe
+// o sidecar com o Node achado. Faltando algo, guarda o relatório para a tela
+// de pré-requisitos e não sobe nada.
+func (a *App) boot() {
+	rep := a.checker.Check(a.ctx)
+	a.mu.Lock()
+	a.checking = false
+	if !rep.OK {
+		a.missing = &rep
+		a.mu.Unlock()
+		slog.Warn("pré-requisitos faltando", "items", rep.Items)
+		return
+	}
 	m := a.manager
-	go func() {
-		url, err := m.Start(ctx)
-		if err != nil {
-			slog.Error("sidecar falhou", "err", err)
-		} else {
-			slog.Info("harness pronto")
-		}
-		a.setResult(url, err)
-	}()
+	m.Node = rep.NodePath
+	m.ExtraPath = syspath.RegistryDirs()
+	a.mu.Unlock()
+	slog.Info("node do sistema", "path", rep.NodePath)
+	url, err := m.Start(a.ctx)
+	if err != nil {
+		slog.Error("sidecar falhou", "err", err)
+	} else {
+		slog.Info("harness pronto")
+	}
+	a.setResult(m, url, err)
+}
+
+// RecheckPrerequisites refaz a checagem sem reiniciar o app (botão
+// "Verificar novamente"); passando, o harness sobe.
+func (a *App) RecheckPrerequisites() {
+	a.mu.Lock()
+	if a.missing == nil || a.checking || a.ctx == nil {
+		a.mu.Unlock()
+		return
+	}
+	a.missing = nil
+	a.checking = true
+	a.mu.Unlock()
+	go a.boot()
 }
 
 func (a *App) Shutdown(ctx context.Context) {
@@ -90,25 +153,42 @@ func (a *App) Shutdown(ctx context.Context) {
 	m.Stop()
 }
 
-// HarnessState retorna {url} quando o harness está pronto, ou {error};
-// enquanto isso, {phase} informa "extracting" ou "starting".
-func (a *App) HarnessState() map[string]string {
+// HarnessState retorna {url} quando o harness está pronto, {error} quando o
+// boot falhou, {prereq} quando falta algo obrigatório; enquanto isso, {phase}
+// ("checking", "extracting", "starting") com tempo decorrido, limite e, se
+// estiver lento, o fim do stderr.
+func (a *App) HarnessState() BootStatus {
 	a.mu.Lock()
-	errMsg, frame, m := a.err, a.frame, a.manager
+	errMsg, frame, m, missing, checking := a.err, a.frame, a.manager, a.missing, a.checking
 	a.mu.Unlock()
-	if errMsg != "" {
-		return map[string]string{"error": errMsg}
+	switch {
+	case errMsg != "":
+		return BootStatus{Error: errMsg}
+	case frame != nil:
+		return BootStatus{URL: frame.URL}
+	case missing != nil:
+		return BootStatus{Prereq: missing}
+	case checking:
+		return BootStatus{Phase: "checking"}
 	}
-	if frame != nil {
-		return map[string]string{"url": frame.URL}
+	st := m.Status()
+	if st.Phase == "" {
+		return BootStatus{}
 	}
-	if phase, ok := m.Phase.Load().(string); ok && phase != "" {
-		return map[string]string{"phase": phase}
+	return BootStatus{
+		Phase:     st.Phase,
+		ElapsedMs: st.Elapsed.Milliseconds(),
+		PhaseMs:   st.PhaseElapsed.Milliseconds(),
+		LimitMs:   st.Limit.Milliseconds(),
+		Slow:      st.Slow,
+		Detail:    st.Detail,
+		Done:      st.Done,
+		Total:     st.Total,
 	}
-	return map[string]string{}
 }
 
-// RestartHarness reinicia o sidecar (após falha).
+// RestartHarness reinicia o sidecar (após falha), refazendo a checagem de
+// pré-requisitos.
 func (a *App) RestartHarness() error {
 	if a.ctx == nil {
 		return fmt.Errorf("app ainda não iniciado")
@@ -123,13 +203,12 @@ func (a *App) RestartHarness() error {
 	a.manager = m
 	a.err = ""
 	a.url = ""
+	a.missing = nil
+	a.checking = true
 	a.closeFrameLocked()
 	a.mu.Unlock()
 	old.Stop()
-	go func() {
-		url, err := m.Start(a.ctx)
-		a.setResult(url, err)
-	}()
+	go a.boot()
 	return nil
 }
 

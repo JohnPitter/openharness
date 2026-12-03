@@ -3,7 +3,6 @@ package main
 import (
 	"embed"
 	"log"
-	"os"
 	"path/filepath"
 
 	"github.com/wailsapp/wails/v2"
@@ -12,6 +11,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 
 	"openharness/internal/app"
+	"openharness/internal/datadir"
 	"openharness/internal/instance"
 	"openharness/internal/update"
 )
@@ -54,9 +54,9 @@ func main() {
 }
 
 func webviewDataDir() string {
-	base, err := os.UserCacheDir()
+	base, err := datadir.Base()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(base, "openharness", "webview")
+	return filepath.Join(base, "webview")
 }

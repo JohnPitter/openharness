@@ -1,6 +1,6 @@
-// Package sidecar extrai o runtime embutido do DeepSeek Harness (node.exe +
-// árvore node_modules buildada) e o executa como processo local (`dsh web`),
-// expondo a URL HTTP local para o shell Wails.
+// Package sidecar extrai o runtime embutido do DeepSeek Harness (a árvore
+// node_modules buildada) e o executa com o Node.js do sistema como processo
+// local (`dsh web`), expondo a URL HTTP local para o shell Wails.
 package sidecar
 
 import (
@@ -10,24 +10,48 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"openharness/internal/datadir"
+	"openharness/internal/syspath"
 )
 
 // stampFile marks a complete extraction so a later launch can skip unzip.
+// v3: the stamp covers only the runtime zip (node.exe is no longer embedded).
 const (
 	stampFile    = ".openharness-stamp"
-	stampVersion = "v2:"
+	stampVersion = "v3:"
+)
+
+// Limites do boot. O sidecar normalmente anuncia a URL em segundos; numa
+// máquina carregada (outro build/teste comendo CPU e disco, Defender varrendo
+// os 62 mil arquivos do runtime) já passou de 120 s. Por isso o processo vivo
+// não é mais morto em 120 s: depois de DefaultSlowAfter a tela avisa que está
+// lento e mostra o fim do stderr; só DefaultBootTimeout (5× o limite antigo)
+// encerra, com a causa. Um limite existe para nunca esperar para sempre um
+// processo travado.
+const (
+	DefaultSlowAfter   = 45 * time.Second
+	DefaultBootTimeout = 10 * time.Minute
+)
+
+// Fases do boot expostas em Status.
+const (
+	PhaseExtracting = "extracting"
+	PhaseStarting   = "starting"
 )
 
 // sidecarJob é a cerca de processo do sidecar (job object no Windows, pgid no POSIX).
@@ -37,34 +61,109 @@ type sidecarJob interface {
 
 // Manager gerencia a extração e o processo do harness.
 type Manager struct {
-	Root    string // %LOCALAPPDATA%\openharness
+	Root string // %LOCALAPPDATA%\openharness ou OPENHARNESS_DATA_DIR
+	// Node é o node.exe do sistema que roda o harness (resolvido pelo prereq).
+	Node string
+	// ExtraPath entra no fim do PATH do sidecar (PATH do registro que o
+	// processo, aberto pelo Explorer, pode não ter herdado).
+	ExtraPath []string
+	// SlowAfter e BootTimeout: zero usa os Default*.
+	SlowAfter   time.Duration
+	BootTimeout time.Duration
+
 	cmd     *exec.Cmd
 	job     sidecarJob
 	mu      sync.Mutex
 	stopped bool
 	URL     string
-	Phase   atomic.Value // string: "extracting" | "starting" | ""
+
+	st       sync.Mutex // guarda os campos de status abaixo
+	phase    string
+	since    time.Time // início do Start
+	phaseAt  time.Time
+	stderr   *tailBuffer
+	progress extractProgress
+}
+
+type extractProgress struct {
+	done, total atomic.Int64
+}
+
+// Status é o retrato do boot para a tela de carregamento.
+type Status struct {
+	Phase        string
+	Elapsed      time.Duration // desde o início do Start
+	PhaseElapsed time.Duration
+	Slow         bool          // passou de SlowAfter na fase starting
+	Limit        time.Duration // BootTimeout efetivo
+	Done, Total  int64         // arquivos extraídos / total (fase extracting)
+	Detail       string        // fim do stderr quando Slow
 }
 
 func NewManager() (*Manager, error) {
-	base, err := os.UserCacheDir()
+	base, err := datadir.Base()
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{Root: filepath.Join(base, "openharness")}, nil
+	return &Manager{Root: base}, nil
 }
 
-// ensureExtracted coloca node.exe + o zip em Root/runtime, reusando a pasta
-// quando o conteúdo embutido (CRC dos arquivos + node.exe) é o mesmo. Rezipar
-// o runtime sem mudar arquivos não força extração de novo; só uma árvore
-// diferente ou um node.exe novo substitui o cache.
+func (m *Manager) slowAfter() time.Duration {
+	if m.SlowAfter > 0 {
+		return m.SlowAfter
+	}
+	return DefaultSlowAfter
+}
+
+func (m *Manager) bootTimeout() time.Duration {
+	if m.BootTimeout > 0 {
+		return m.BootTimeout
+	}
+	return DefaultBootTimeout
+}
+
+func (m *Manager) setPhase(p string) {
+	m.st.Lock()
+	defer m.st.Unlock()
+	m.phase = p
+	m.phaseAt = time.Now()
+	if m.since.IsZero() {
+		m.since = m.phaseAt
+	}
+}
+
+// Status lê a fase atual; vazio antes do Start e depois da URL.
+func (m *Manager) Status() Status {
+	m.st.Lock()
+	defer m.st.Unlock()
+	s := Status{Phase: m.phase, Limit: m.bootTimeout()}
+	if m.phase == "" {
+		return s
+	}
+	now := time.Now()
+	s.Elapsed = now.Sub(m.since)
+	s.PhaseElapsed = now.Sub(m.phaseAt)
+	s.Done, s.Total = m.progress.done.Load(), m.progress.total.Load()
+	if m.phase == PhaseStarting && s.PhaseElapsed >= m.slowAfter() {
+		s.Slow = true
+		if m.stderr != nil {
+			s.Detail = stderrDigest(m.stderr.String(), 12, 2000)
+		}
+	}
+	return s
+}
+
+// ensureExtracted coloca o zip em Root/runtime, reusando a pasta quando o
+// conteúdo embutido (CRC dos arquivos do zip) é o mesmo. Rezipar o runtime
+// sem mudar arquivos não força extração de novo; só uma árvore diferente
+// substitui o cache.
 //
 // Substituição nunca começa com RemoveAll da árvore viva: no Windows o
-// libvips/sharp fica mapeado no node.exe antigo e o unlink falha com
-// Access is denied. Overlay ignora arquivos cujo CRC já bate; se mesmo
+// libvips/sharp fica mapeado pelo node do sidecar anterior e o unlink falha
+// com Access is denied. Overlay ignora arquivos cujo CRC já bate; se mesmo
 // assim a escrita falhar, extrai para um sibling runtime-<stamp>.
 func (m *Manager) ensureExtracted() (string, error) {
-	stamp, err := contentStamp(nodeExe, runtimeZip)
+	stamp, err := contentStamp(runtimeZip)
 	if err != nil {
 		return "", err
 	}
@@ -77,6 +176,7 @@ func (m *Manager) ensureExtracted() (string, error) {
 		m.pruneStaleRuntimes(alt)
 		return alt, nil
 	}
+	killRecordedSidecar(m.Root)
 	killSidecarNodes(m.Root)
 	if err := m.installRuntime(dir, stamp); err == nil {
 		m.pruneStaleRuntimes(dir)
@@ -101,12 +201,12 @@ func (m *Manager) installRuntime(dir, stamp string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	m.Phase.Store("extracting")
-	defer m.Phase.Store("starting")
-	if err := writeFileIfUnchanged(filepath.Join(dir, "node.exe"), nodeExe, 0o755); err != nil {
-		return err
-	}
-	if err := unzipRuntime(runtimeZip, dir); err != nil {
+	m.setPhase(PhaseExtracting)
+	defer m.setPhase(PhaseStarting)
+	// Versões até a 0.3.x extraíam o próprio node.exe aqui (~94 MB). O
+	// sidecar usa o Node do sistema agora; o legado só ocupa disco.
+	_ = os.Remove(filepath.Join(dir, "node.exe"))
+	if err := unzipRuntime(runtimeZip, dir, &m.progress); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(dir, stampFile), []byte(stampVersion+stamp+"\n"), 0o644); err != nil {
@@ -116,16 +216,6 @@ func (m *Manager) installRuntime(dir, stamp string) error {
 		return fmt.Errorf("runtime incompleto em %s", dir)
 	}
 	return nil
-}
-
-func writeFileIfUnchanged(path string, body []byte, mode os.FileMode) error {
-	if fi, err := os.Stat(path); err == nil && fi.Size() == int64(len(body)) {
-		got, err := fileCRC(path)
-		if err == nil && got == crc32.ChecksumIEEE(body) {
-			return nil
-		}
-	}
-	return os.WriteFile(path, body, mode)
 }
 
 func (m *Manager) adoptRuntime(dir, stamp string) bool {
@@ -163,9 +253,6 @@ func runtimeReady(dir, stamp string) bool {
 		return false
 	}
 	if strings.TrimSpace(string(got)) != stampVersion+stamp {
-		return false
-	}
-	if _, err := os.Stat(filepath.Join(dir, "node.exe")); err != nil {
 		return false
 	}
 	if _, err := os.Stat(filepath.Join(dir, "dsh-runtime", "lib", "bin.js")); err != nil {
@@ -232,17 +319,17 @@ func zipHasPrefix(zipBytes []byte, prefix string) bool {
 	return saw
 }
 
-func unzipRuntime(zipBytes []byte, dir string) error {
+func unzipRuntime(zipBytes []byte, dir string, prog *extractProgress) error {
 	dest := filepath.Join(dir, "dsh-runtime")
 	if zipHasPrefix(zipBytes, "dsh-runtime/") {
 		dest = dir
 	}
-	return unzip(zipBytes, dest)
+	return unzip(zipBytes, dest, prog)
 }
 
-// contentStamp is stable across re-zips of the same files: it hashes node.exe
-// and each zip entry's name, CRC-32, and uncompressed size — not the zip bytes.
-func contentStamp(node, zipBytes []byte) (string, error) {
+// contentStamp is stable across re-zips of the same files: it hashes each zip
+// entry's name, CRC-32, and uncompressed size — not the zip bytes.
+func contentStamp(zipBytes []byte) (string, error) {
 	r, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
 	if err != nil {
 		return "", err
@@ -261,8 +348,6 @@ func contentStamp(node, zipBytes []byte) (string, error) {
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].name < rows[j].name })
 	h := sha1.New()
-	nodeSum := sha1.Sum(node)
-	fmt.Fprintf(h, "node %x\n", nodeSum[:])
 	for _, row := range rows {
 		fmt.Fprintf(h, "%s %08x %d\n", row.name, row.crc, row.size)
 	}
@@ -289,18 +374,26 @@ func (m *Manager) pruneStaleRuntimes(keep string) {
 	}
 }
 
-func unzip(data []byte, dest string) error {
+func unzip(data []byte, dest string, prog *extractProgress) error {
 	r, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return err
 	}
+	if prog == nil {
+		prog = &extractProgress{}
+	}
+	files := int64(0)
 	for _, f := range r.File {
 		if f.FileInfo().IsDir() {
 			if err := os.MkdirAll(filepath.Join(dest, f.Name), 0o755); err != nil {
 				return err
 			}
+			continue
 		}
+		files++
 	}
+	prog.done.Store(0)
+	prog.total.Store(files)
 	// Extração paralela: milhares de arquivos pequenos são gargalo de I/O no
 	// Windows (Defender verifica cada arquivo criado).
 	tasks := make(chan *zip.File)
@@ -317,6 +410,7 @@ func unzip(data []byte, dest string) error {
 					default:
 					}
 				}
+				prog.done.Add(1)
 			}
 		}()
 	}
@@ -413,24 +507,78 @@ func urlFromLine(line string) (string, bool) {
 	return u, strings.HasPrefix(u, "http://127.0.0.1:")
 }
 
-func exitWithoutURL(waitErr error, stderr string) string {
-	msg := strings.TrimSpace(stderr)
-	if len(msg) > 8000 {
-		msg = msg[len(msg)-8000:]
+// exitCodeText formata o código de saída; no Windows os NTSTATUS (ex.:
+// 0xC0000135, DLL ausente) só fazem sentido em hexadecimal.
+func exitCodeText(state *os.ProcessState) string {
+	if state == nil {
+		return "desconhecido"
 	}
-	if msg == "" {
-		msg = "(sem stderr)"
+	code := state.ExitCode()
+	if code < 0 {
+		return state.String()
 	}
-	if waitErr != nil {
-		return fmt.Sprintf("dsh encerrou sem anunciar URL (%v): %s", waitErr, msg)
+	if runtime.GOOS == "windows" && uint32(code) >= 0x80000000 {
+		return fmt.Sprintf("%d (0x%08X)", uint32(code), uint32(code))
 	}
-	return fmt.Sprintf("dsh encerrou sem anunciar URL: %s", msg)
+	return fmt.Sprintf("%d", code)
 }
 
-// sidecarEnv rebuilds the process environment so binDir is first on PATH.
+var tokenParam = regexp.MustCompile(`(?i)(token=)[^&\s"']+`)
+
+// stderrDigest devolve as últimas linhas não vazias do stderr (até maxBytes),
+// sem tokens de URL.
+func stderrDigest(stderr string, lines, maxBytes int) string {
+	var keep []string
+	for _, l := range strings.Split(strings.ReplaceAll(stderr, "\r\n", "\n"), "\n") {
+		if strings.TrimSpace(l) != "" {
+			keep = append(keep, strings.TrimRight(l, " \t\r"))
+		}
+	}
+	if len(keep) > lines {
+		keep = keep[len(keep)-lines:]
+	}
+	out := tokenParam.ReplaceAllString(strings.Join(keep, "\n"), "${1}…")
+	if len(out) > maxBytes {
+		out = "…" + out[len(out)-maxBytes:]
+	}
+	return out
+}
+
+func stderrSection(stderr string) string {
+	if d := stderrDigest(stderr, 40, 6000); d != "" {
+		return "Fim do stderr:\n" + d
+	}
+	return "O processo não escreveu nada no stderr."
+}
+
+// exitWithoutURL explica um sidecar que morreu antes de anunciar a URL.
+func exitWithoutURL(state *os.ProcessState, waitErr error, stderr string) string {
+	head := "O harness encerrou antes de ficar pronto"
+	switch {
+	case state != nil:
+		head += fmt.Sprintf(" (código de saída %s).", exitCodeText(state))
+	case waitErr != nil:
+		head += fmt.Sprintf(" (%v).", waitErr)
+	default:
+		head += "."
+	}
+	return head + "\n" + stderrSection(stderr)
+}
+
+// bootTimeoutReport explica um sidecar vivo que passou do limite sem URL.
+func bootTimeoutReport(limit time.Duration, pid int, stderr string) string {
+	return fmt.Sprintf("O harness não ficou pronto em %s: o processo node (pid %d) continuava vivo, sem anunciar a URL, e foi encerrado. "+
+		"Feche programas pesados (builds, testes) e tente de novo.\n%s", limit.Round(time.Second), pid, stderrSection(stderr))
+}
+
+// sidecarEnv rebuilds the process environment for the sidecar's PATH:
+// first (the runtime's node_modules/.bin, then the system Node's folder),
+// the inherited PATH, then last (registry PATH entries the process lacks).
 // Existing PATH/Path entries are dropped (PATHEXT is kept) and replaced with
-// one PATH=binDir+sep+oldPath. lsp-stdio resolveExecutable uses that PATH.
-func sidecarEnv(environ []string, binDir string) []string {
+// one PATH=. lsp-stdio resolveExecutable and the harness's own `node` children
+// use that PATH; the Node folder rides along because an app opened from
+// Explorer can have a PATH from before Node was installed.
+func sidecarEnv(environ []string, first, last []string) []string {
 	oldPath := ""
 	out := make([]string, 0, len(environ)+1)
 	for _, kv := range environ {
@@ -447,11 +595,8 @@ func sidecarEnv(environ []string, binDir string) []string {
 		}
 		out = append(out, kv)
 	}
-	path := binDir
-	if oldPath != "" {
-		path = binDir + string(os.PathListSeparator) + oldPath
-	}
-	return append(out, "PATH="+path)
+	dirs := syspath.Merge(first, syspath.Split(oldPath), last)
+	return append(out, "PATH="+strings.Join(dirs, string(os.PathListSeparator)))
 }
 
 func isPathEnvKey(key string) bool {
@@ -461,14 +606,21 @@ func isPathEnvKey(key string) bool {
 	return key == "PATH"
 }
 
-// Start extrai (se preciso) e sobe `dsh web` em porta livre, retornando a URL.
+var errStopped = errors.New("harness encerrado")
+
+// Start extrai (se preciso) e sobe `dsh web` com o Node do sistema em porta
+// livre, retornando a URL.
 func (m *Manager) Start(ctx context.Context) (string, error) {
 	m.mu.Lock()
 	if m.stopped {
 		m.mu.Unlock()
-		return "", fmt.Errorf("harness encerrado")
+		return "", errStopped
 	}
 	m.mu.Unlock()
+	if m.Node == "" {
+		return "", fmt.Errorf("Node.js não encontrado: o harness precisa do Node do sistema")
+	}
+	m.setPhase(PhaseStarting)
 	dir, err := m.ensureExtracted()
 	if err != nil {
 		return "", fmt.Errorf("extração do runtime: %w", err)
@@ -476,39 +628,55 @@ func (m *Manager) Start(ctx context.Context) (string, error) {
 	if err := sanitizeRuntimeManifest(dir); err != nil {
 		return "", err
 	}
-	nodePath := filepath.Join(dir, "node.exe")
-	binPath := filepath.Join(dir, "dsh-runtime", "lib", "bin.js")
+	runtimeDir := filepath.Join(dir, "dsh-runtime")
+	binPath := filepath.Join(runtimeDir, "lib", "bin.js")
+	// lsp-stdio resolveExecutable looks up typescript-language-server on PATH
+	// at preset mount. A Wails GUI often inherits a PATH without npm globals,
+	// so the extracted runtime's node_modules/.bin must come first; its shim
+	// runs `node`, which the Node folder right after it resolves.
+	env := sidecarEnv(append(os.Environ(),
+		"DSH_HOME="+filepath.Join(m.Root, "dsh-home"),
+	), []string{filepath.Join(runtimeDir, "node_modules", ".bin"), filepath.Dir(m.Node)}, m.ExtraPath)
+	argv := []string{m.Node, binPath, "web", "--no-open", "--host", "127.0.0.1", "--port", "0"}
+	return m.launch(ctx, argv, runtimeDir, env)
+}
 
+// launch sobe o processo e espera a linha da URL. Enquanto o processo vive,
+// espera até BootTimeout (Status avisa a partir de SlowAfter); morte antes da
+// URL ou o limite viram erro com o código de saída e o fim do stderr.
+func (m *Manager) launch(ctx context.Context, argv []string, dir string, env []string) (string, error) {
 	m.mu.Lock()
 	if m.stopped {
 		m.mu.Unlock()
-		return "", fmt.Errorf("harness encerrado")
+		return "", errStopped
 	}
-	m.Phase.Store("starting")
-	m.cmd = exec.Command(nodePath, binPath, "web", "--no-open", "--host", "127.0.0.1", "--port", "0")
-	m.cmd.Dir = filepath.Join(dir, "dsh-runtime")
+	m.cmd = exec.Command(argv[0], argv[1:]...)
+	m.cmd.Dir = dir
+	m.cmd.Env = env
 	prepareSidecarCmd(m.cmd)
-	// lsp-stdio resolveExecutable looks up typescript-language-server on PATH
-	// at preset mount. A Wails GUI often inherits a PATH without npm globals,
-	// so the extracted runtime's node_modules/.bin must come first.
-	m.cmd.Env = sidecarEnv(append(os.Environ(),
-		"DSH_HOME="+filepath.Join(m.Root, "dsh-home"),
-	), filepath.Join(dir, "dsh-runtime", "node_modules", ".bin"))
 	stdout, err := m.cmd.StdoutPipe()
 	if err != nil {
 		m.mu.Unlock()
 		return "", err
 	}
-	// stderr keeps only a bounded tail for the "exited without URL" report:
-	// the sidecar runs for hours and an unbounded buffer grows forever.
+	// stderr keeps only a bounded tail for the error report and the slow-boot
+	// detail: the sidecar runs for hours and an unbounded buffer grows forever.
 	stderr := newTailBuffer(64 * 1024)
 	m.cmd.Stderr = stderr
+	m.st.Lock()
+	m.stderr = stderr
+	m.st.Unlock()
+	// The phase clock starts before CreateProcess: an antivirus scan of the
+	// node image on a busy machine is part of a slow start, too.
+	m.setPhase(PhaseStarting)
 	if err := m.cmd.Start(); err != nil {
 		m.mu.Unlock()
-		return "", fmt.Errorf("falha ao iniciar dsh: %w", err)
+		return "", fmt.Errorf("falha ao iniciar o harness com %s: %w", argv[0], err)
 	}
 	m.job = attachSidecarJob(m.cmd.Process)
 	resumeSidecar(m.cmd.Process)
+	pid := m.cmd.Process.Pid
+	recordSidecar(m.Root, pid)
 	m.mu.Unlock()
 
 	urlCh := make(chan string, 1)
@@ -535,25 +703,31 @@ func (m *Manager) Start(ctx context.Context) (string, error) {
 		// blocked or queued without bound, stalling the UI over time.
 		waitErr := cmd.Wait()
 		if !announced {
-			errCh <- fmt.Errorf("%s", exitWithoutURL(waitErr, stderr.String()))
+			errCh <- errors.New(exitWithoutURL(cmd.ProcessState, waitErr, stderr.String()))
 		}
 	}()
 
+	limit := m.bootTimeout()
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
 	select {
 	case url := <-urlCh:
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if m.stopped {
 			m.stopLocked()
-			return "", fmt.Errorf("harness encerrado")
+			return "", errStopped
 		}
 		m.URL = url
+		m.setPhase("")
 		return url, nil
 	case err := <-errCh:
-		return "", err
-	case <-time.After(120 * time.Second):
 		m.Stop()
-		return "", fmt.Errorf("timeout aguardando o harness subir")
+		return "", err
+	case <-timer.C:
+		tail := stderr.String()
+		m.Stop()
+		return "", errors.New(bootTimeoutReport(limit, pid, tail))
 	case <-ctx.Done():
 		m.Stop()
 		return "", ctx.Err()
@@ -580,10 +754,11 @@ func (m *Manager) stopLocked() {
 		m.job = nil
 	}
 	if m.cmd != nil && m.cmd.Process != nil {
-		_ = m.cmd.Process.Kill()
+		p := m.cmd.Process
+		_ = p.Kill()
 		done := make(chan struct{})
 		go func() {
-			_, _ = m.cmd.Process.Wait()
+			_, _ = p.Wait()
 			close(done)
 		}()
 		select {
@@ -593,8 +768,11 @@ func (m *Manager) stopLocked() {
 	}
 	if pid > 0 {
 		killProcessTree(pid)
+		forgetSidecar(m.Root)
 	}
+	// Helpers extraídos sob Root (ripgrep, conpty) que escaparam da árvore.
 	killSidecarNodes(m.Root)
 	m.cmd = nil
 	m.URL = ""
+	m.setPhase("")
 }

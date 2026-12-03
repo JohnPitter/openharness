@@ -16,7 +16,7 @@ func TestSidecarEnvPrependsBinAndDropsPathDupes(t *testing.T) {
 		"USERNAME=joao",
 		"PATH=C:\\Windows",
 		"DSH_HOME=C:\\dsh",
-	}, bin)
+	}, []string{bin}, nil)
 
 	var pathVal string
 	pathCount := 0
@@ -65,7 +65,7 @@ func TestSidecarEnvPrependsBinAndDropsPathDupes(t *testing.T) {
 }
 
 func TestSidecarEnvEmptyOldPath(t *testing.T) {
-	got := sidecarEnv([]string{"FOO=1"}, `C:\runtime\dsh-runtime\node_modules\.bin`)
+	got := sidecarEnv([]string{"FOO=1"}, []string{`C:\runtime\dsh-runtime\node_modules\.bin`}, nil)
 	found := false
 	for _, kv := range got {
 		if kv == `PATH=C:\runtime\dsh-runtime\node_modules\.bin` {
@@ -93,5 +93,19 @@ func TestIsPathEnvKeyIgnoresPathext(t *testing.T) {
 	}
 	if isPathEnvKey("Path") {
 		t.Fatal("Path must not match on Unix")
+	}
+}
+
+// The system Node's folder follows .bin, and registry PATH entries the
+// process lacks go last, without repeating what the inherited PATH has.
+func TestSidecarEnvAddsNodeDirAndRegistryTail(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows paths")
+	}
+	got := sidecarEnv([]string{`Path=C:\Windows;C:\Git\cmd`}, []string{`C:\rt\.bin`, `C:\Program Files\nodejs`},
+		[]string{`c:\git\CMD`, `C:\Users\x\AppData\Roaming\npm`})
+	want := `PATH=C:\rt\.bin;C:\Program Files\nodejs;C:\Windows;C:\Git\cmd;C:\Users\x\AppData\Roaming\npm`
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("got %v\nwant %s", got, want)
 	}
 }

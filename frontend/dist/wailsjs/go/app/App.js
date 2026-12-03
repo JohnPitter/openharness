@@ -14,16 +14,16 @@ export function CheckForUpdate() {
   return window['go']['app']['App']['CheckForUpdate']();
 }
 
+export function DisableRemote() {
+  return window['go']['app']['App']['DisableRemote']();
+}
+
+export function EnableRemote() {
+  return window['go']['app']['App']['EnableRemote']();
+}
+
 export function HarnessState() {
   return window['go']['app']['App']['HarnessState']();
-}
-
-export function RestartHarness() {
-  return window['go']['app']['App']['RestartHarness']();
-}
-
-export function WindowIsForeground() {
-  return window['go']['app']['App']['WindowIsForeground']();
 }
 
 export function NotifyTaskComplete(arg1, arg2) {
@@ -34,10 +34,14 @@ export function PreviewTaskCompleteSound(arg1) {
   return window['go']['app']['App']['PreviewTaskCompleteSound'](arg1);
 }
 
-export function EnableRemote() {
-  return window['go']['app']['App']['EnableRemote']();
+export function RecheckPrerequisites() {
+  return window['go']['app']['App']['RecheckPrerequisites']();
 }
 
-export function DisableRemote() {
-  return window['go']['app']['App']['DisableRemote']();
+export function RestartHarness() {
+  return window['go']['app']['App']['RestartHarness']();
+}
+
+export function WindowIsForeground() {
+  return window['go']['app']['App']['WindowIsForeground']();
 }

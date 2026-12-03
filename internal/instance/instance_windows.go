@@ -2,14 +2,33 @@
 
 package instance
 
-import "golang.org/x/sys/windows"
+import (
+	"crypto/sha1"
+	"encoding/hex"
+	"strings"
+
+	"golang.org/x/sys/windows"
+
+	"openharness/internal/datadir"
+)
 
 const mutexName = "Local\\OpenHarness"
 
 var held windows.Handle
 
+// lockName separa a instância única por pasta de dados: um exe de teste com
+// OPENHARNESS_DATA_DIR abre ao lado do OpenHarness de uso diário.
+func lockName() string {
+	dir := datadir.Override()
+	if dir == "" {
+		return mutexName
+	}
+	sum := sha1.Sum([]byte(strings.ToLower(dir)))
+	return mutexName + "-" + hex.EncodeToString(sum[:6])
+}
+
 func acquire() bool {
-	name, err := windows.UTF16PtrFromString(mutexName)
+	name, err := windows.UTF16PtrFromString(lockName())
 	if err != nil {
 		return true
 	}
