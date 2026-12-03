@@ -31,6 +31,9 @@ func (j *pgidJob) killAndClose() {
 	j.pid = 0
 }
 
+// processCreationTime: fora do Windows o pgid do job já cobre o sidecar.
+func processCreationTime(int) (int64, bool) { return 0, false }
+
 func killProcessTree(pid int) {
 	if pid <= 0 {
 		return

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Stage the embedded DeepSeek Harness runtime for the OpenHarness sidecar.
 //
-//   node scripts/stage-runtime.mjs [--skip-build] [--node <node.exe>] [--out <dir>] [--harness <dir>]
+//   node scripts/stage-runtime.mjs [--skip-build] [--out <dir>] [--harness <dir>]
 //                                  [--no-smoke] [--no-zip]
 //
 // Steps (the manual pipeline in AGENTS.md, automated):
@@ -12,10 +12,12 @@
 //  4. copy workspace @deepseek-ai/* packages the deploy left out, refresh the
 //     web frontend dist, and validate the staged package.json
 //  5. smoke: boot `lib/bin.js web` from the staged tree and wait for its URL
-//  6. zip into internal/sidecar/assets/dsh-runtime.zip (tools/zipruntime) and
-//     copy --node to internal/sidecar/assets/node.exe
+//  6. zip into internal/sidecar/assets/dsh-runtime.zip (tools/zipruntime)
 //
-// Runs with the Node that runs this script (>= 24.9, the harness engine range).
+// No node.exe is packaged: the exe runs the sidecar on the user's installed
+// Node.js (its prerequisite screen checks the version). Run this script, and
+// so the smoke, with a Node in the harness engine range
+// (`^24.22.3 || >=26.13.1`, see internal/nodejs.EngineRange).
 import { spawn, spawnSync } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
@@ -30,7 +32,6 @@ const { values: opts } = parseArgs({
   options: {
     harness: { type: 'string', default: join(repo, 'deepseek-harness') },
     'skip-build': { type: 'boolean', default: false },
-    node: { type: 'string' },
     out: { type: 'string', default: join(repo, 'dsh-runtime') },
     'no-smoke': { type: 'boolean', default: false },
     'no-zip': { type: 'boolean', default: false },
@@ -219,8 +220,14 @@ async function verifyDependencies(modules) {
 
 // lsp-stdio resolves `typescript-language-server` on PATH when a preset mounts;
 // the sidecar puts node_modules/.bin first on PATH. pnpm's own shims point into
-// the build machine's store, so write relocatable ones that run the staged CLI
-// with the embedded node.exe (runtime/node.exe, three levels above .bin).
+// the build machine's store, so write relocatable ones that run the staged CLI.
+//
+// The LSP runs with cwd = the open workspace, and cmd.exe looks in the current
+// directory before PATH: a bare `node` would run a node.exe / node.bat sitting
+// at the root of whatever repo is open. So the shim runs the absolute Node the
+// sidecar resolved (OPENHARNESS_NODE, exported by the shell) and, for the bare
+// `node` fallback (env missing, e.g. a hand-run shim), turns that lookup off
+// with NoDefaultCurrentDirectoryInExePath (the sidecar exports it too).
 async function writeLspShims(modules) {
   for (const required of ['typescript-language-server/lib/cli.mjs', 'typescript/package.json']) {
     if (!existsSync(join(modules, ...required.split('/')))) {
@@ -229,24 +236,13 @@ async function writeLspShims(modules) {
   }
   const bin = join(modules, '.bin')
   await mkdir(bin, { recursive: true })
-  await writeFile(join(bin, 'typescript-language-server.cmd'), [
-    '@ECHO off',
-    'SETLOCAL',
-    'SET "_node=%~dp0..\\..\\..\\node.exe"',
-    'IF NOT EXIST "%_node%" SET "_node=node"',
-    '"%_node%" "%~dp0..\\typescript-language-server\\lib\\cli.mjs" %*',
-    '',
-  ].join('\r\n'))
-  const sh = join(bin, 'typescript-language-server')
-  await writeFile(sh, [
-    '#!/bin/sh',
-    'dir=$(dirname "$0")',
-    'node_bin="$dir/../../../node.exe"',
-    '[ -x "$node_bin" ] || node_bin=node',
-    'exec "$node_bin" "$dir/../typescript-language-server/lib/cli.mjs" "$@"',
-    '',
-  ].join('\n'), { mode: 0o755 })
-  log('wrote node_modules/.bin/typescript-language-server shims')
+  // The shim sources live in scripts/shims (internal/sidecar's lsp shim test
+  // runs the same .cmd against a planted node.bat).
+  const shims = join(dirname(fileURLToPath(import.meta.url)), 'shims')
+  const lines = async name => (await readFile(join(shims, name), 'utf8')).split(/\r?\n/)
+  await writeFile(join(bin, 'typescript-language-server.cmd'), (await lines('typescript-language-server.cmd')).join('\r\n'))
+  await writeFile(join(bin, 'typescript-language-server'), (await lines('typescript-language-server')).join('\n'), { mode: 0o755 })
+  log('wrote node_modules/.bin/typescript-language-server shims (OPENHARNESS_NODE, no cwd lookup)')
 }
 
 async function smoke() {
@@ -287,11 +283,10 @@ async function pack() {
   const assets = join(repo, 'internal', 'sidecar', 'assets')
   await mkdir(assets, { recursive: true })
   run('go', ['run', './tools/zipruntime', '-src', out, '-dst', join(assets, 'dsh-runtime.zip')], { cwd: repo, shell: false })
-  if (opts.node !== undefined) {
-    await cp(resolve(opts.node), join(assets, 'node.exe'))
-    log(`copied ${opts.node} -> internal/sidecar/assets/node.exe`)
-  } else if (!existsSync(join(assets, 'node.exe'))) {
-    log('warning: internal/sidecar/assets/node.exe is missing; pass --node <path to node.exe>')
+  // Up to 0.3.x the exe also embedded assets/node.exe; nothing reads it now.
+  if (existsSync(join(assets, 'node.exe'))) {
+    await rm(join(assets, 'node.exe'), { force: true })
+    log('removed the stale internal/sidecar/assets/node.exe (the exe uses the system Node now)')
   }
   const { size } = await stat(join(assets, 'dsh-runtime.zip'))
   log(`wrote internal/sidecar/assets/dsh-runtime.zip (${(size / 1048576).toFixed(1)} MiB)`)

@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"runtime"
 	"time"
+
+	"openharness/internal/datadir"
 )
 
 const cloudflaredVersion = "2026.8.2"
@@ -124,11 +126,11 @@ func ensureCloudflared() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	cache, err := os.UserCacheDir()
+	base, err := datadir.Base()
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(cache, "openharness", "cloudflared", cloudflaredVersion)
+	dir := filepath.Join(base, "cloudflared", cloudflaredVersion)
 	dest := filepath.Join(dir, "cloudflared.exe")
 	if runtime.GOOS != "windows" {
 		dest = filepath.Join(dir, "cloudflared")

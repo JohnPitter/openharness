@@ -106,12 +106,62 @@ func TestKillProcessTreeIsIdempotent(t *testing.T) {
 	killProcessTree(1 << 30)
 }
 
-func TestPathUnderRoot(t *testing.T) {
-	root := `C:\Users\x\AppData\Local\openharness`
-	if !pathUnderRoot(`C:\Users\x\AppData\Local\openharness\runtime\node.exe`, root) {
-		t.Fatal("deveria casar o node do runtime")
+func TestUnderRuntimeDir(t *testing.T) {
+	cases := []struct {
+		path, root string
+		want       bool
+	}{
+		{`C:\Users\x\AppData\Local\openharness\runtime\node.exe`, `C:\Users\x\AppData\Local\openharness`, true},
+		{`C:\USERS\X\AppData\Local\OpenHarness\Runtime\dsh-runtime\rg.exe`, `c:\users\x\appdata\local\openharness\`, true},
+		{`C:\Users\x\AppData\Local\openharness\runtime-ab12cd\rg.exe`, `C:\Users\x\AppData\Local\openharness`, true},
+		{`C:\Users\x\AppData\Local\openharness\cloudflared\cloudflared.exe`, `C:\Users\x\AppData\Local\openharness`, false},
+		{`C:\Users\x\AppData\Local\openharness\runtime`, `C:\Users\x\AppData\Local\openharness`, false},
+		{`C:\Users\x\AppData\Local\openharness\runtimes\x.exe`, `C:\Users\x\AppData\Local\openharness`, false},
+		{`C:\Program Files\nodejs\node.exe`, `C:\Users\x\AppData\Local\openharness`, false},
+		// OPENHARNESS_DATA_DIR=C:\ must not reach every process on the drive.
+		{`C:\Program Files\nodejs\node.exe`, `C:\`, false},
+		{`C:\Windows\System32\cmd.exe`, `C:\`, false},
+		{`C:\runtime\rg.exe`, `C:\`, true},
+		{`D:\openharness\runtime\rg.exe`, `C:\openharness`, false},
+		{``, `C:\`, false},
 	}
-	if pathUnderRoot(`C:\Program Files\nodejs\node.exe`, root) {
-		t.Fatal("não deveria casar node de outro lugar")
+	for _, c := range cases {
+		if got := underRuntimeDir(c.path, c.root); got != c.want {
+			t.Errorf("underRuntimeDir(%q, %q) = %v, want %v", c.path, c.root, got, c.want)
+		}
+	}
+}
+
+// A process living under the data folder but outside runtime\ survives.
+func TestKillSidecarNodesSparesOtherFolders(t *testing.T) {
+	root := t.TempDir()
+	dst := filepath.Join(root, "cloudflared", "keep.exe")
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src, err := exec.LookPath("ping.exe")
+	if err != nil {
+		t.Skip("ping.exe ausente")
+	}
+	raw, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, raw, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(dst, "-n", "30", "127.0.0.1")
+	hideConsole(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _, _ = cmd.Process.Wait() })
+	killSidecarNodes(root)
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case <-done:
+		t.Fatal("killSidecarNodes matou um processo fora de runtime\\")
+	case <-time.After(1500 * time.Millisecond):
 	}
 }

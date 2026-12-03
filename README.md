@@ -13,10 +13,11 @@ OpenHarness é o [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harn
 ## Começar
 
 1. Abra a [release mais recente](https://github.com/JohnPitter/openharness/releases/latest) e baixe `openharness.exe`.
-2. Execute. Na primeira abertura o runtime vai para `%LOCALAPPDATA%\openharness\runtime`.
-3. Em **Settings → Modelos**, ligue um card (Kimi, Claude Code, Codex, GLM, OpenCode, Cursor ou DeepSeek) e crie uma sessão.
+2. Instale o [Node.js](https://nodejs.org/en/download) **24.22.3 ou mais novo da linha 24 (LTS), ou 26.13.1+**, x64. O OpenHarness não traz Node próprio: roda o harness no Node do seu PC.
+3. Execute. Se faltar algo obrigatório, a primeira tela lista o que instalar (com a versão achada e a exigida) e o botão **Verificar novamente** confere de novo sem fechar o app. Na primeira abertura de cada versão o runtime vai para `%LOCALAPPDATA%\openharness\runtime`.
+4. Em **Settings → Modelos**, ligue um card (Kimi, Claude Code, Codex, GLM, OpenCode, Cursor ou DeepSeek) e crie uma sessão.
 
-Windows 10/11 x64. [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) já vem no Windows recente.
+Windows 10/11 x64. [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) já vem no Windows recente. [Git](https://git-scm.com/downloads/win) é opcional (resumo de alterações do workspace e plugins vindos de repositório Git).
 
 O app consulta as GitHub Releases públicas. Quando há uma tag mais nova, a titlebar mostra **vX.Y.Z disponível → Atualizar**. O exe é trocado e o app reabre.
 
@@ -55,7 +56,7 @@ Console Anthropic e OpenAI Platform entram em **Adicionar provedor**. A chave Op
 ## Como encaixa
 
 - O **shell** (Wails v2) é a janela: titlebar, auto-update, Remote.
-- O **sidecar** é o harness: `node` embutido + árvore de plugins extraída no disco (o loader Cordis precisa de arquivos reais, não de um FS virtual).
+- O **sidecar** é o harness: árvore de plugins extraída no disco (o loader Cordis precisa de arquivos reais, não de um FS virtual), rodando no Node.js instalado no PC.
 - A **UI** é a web oficial do harness, em iframe full-bleed.
 
 Não é um gateway multi-canal nem um bot de WhatsApp. É o loop de coding agent, no desktop, com o modelo que você escolher.
@@ -69,17 +70,17 @@ Opt-in. O exe publica um HTTPS público a partir de `127.0.0.1` (túnel Cloudfla
 ```powershell
 wails generate module
 Copy-Item -Recurse -Force frontend\wailsjs frontend\dist\wailsjs
-wails build -ldflags "-X openharness/internal/update.Version=0.3.1"
+wails build -ldflags "-X openharness/internal/update.Version=0.4.0"
 go test ./...
 ```
 
-O zip `dsh-runtime` e o `node.exe` **não** entram no git (`internal/sidecar/assets/`). Sem eles o `wails build` local não embute o sidecar. Para gerá-los (build do harness com a marca, `pnpm deploy`, smoke do `dsh web` e zip determinístico):
+O zip `dsh-runtime` **não** entra no git (`internal/sidecar/assets/`). Sem ele o `wails build` local não embute o sidecar. Para gerá-lo (build do harness com a marca, `pnpm deploy`, smoke do `dsh web` e zip determinístico):
 
 ```powershell
-node scripts/stage-runtime.mjs --node "C:\Program Files\nodejs\node.exe"
+node scripts/stage-runtime.mjs
 ```
 
-Use `--skip-build` quando o `deepseek-harness` já estiver buildado. O harness exige Node ≥ 24.9 e a máquina precisa alcançar `cdn.sheetjs.com` (dependência `xlsx` do upstream).
+Use `--skip-build` quando o `deepseek-harness` já estiver buildado. Rode com um Node na faixa do harness (`^24.22.3 || >=26.13.1`; o smoke sobe o runtime com ele) e a máquina precisa alcançar `cdn.sheetjs.com` (dependência `xlsx` do upstream).
 
 Rebuild da face web (marca OpenHarness):
 
@@ -93,10 +94,17 @@ pnpm --filter @deepseek-ai/dsh-web-frontend run build
 
 Pipeline do runtime, OAuth e cotas: [`AGENTS.md`](AGENTS.md).
 
+Variáveis de ambiente para testar sem tocar na instalação real:
+
+| Variável | Efeito |
+| --- | --- |
+| `OPENHARNESS_DATA_DIR` | Troca `%LOCALAPPDATA%\openharness` inteiro (runtime, dsh-home, WebView2, cloudflared e a trava de instância única) por outra pasta. Dá para rodar uma segunda cópia lado a lado. |
+| `OPENHARNESS_NODE_DIRS` | Lista de pastas (separadas por `;`) onde procurar o `node.exe`, no lugar de PATH, registro e pastas de instalador. Uma pasta vazia simula "Node não instalado" e mostra a tela de pré-requisitos. |
+
 | Workflow | Quando | O que faz |
 | --- | --- | --- |
 | [CI](.github/workflows/ci.yml) | push/PR | `go test` / `go vet` |
-| [Release](.github/workflows/release.yml) | versão nova na `main` ou tag `v*.*.*` | builda o `openharness.exe` no Windows (runtime embutido + `node.exe` + Wails) e publica na GitHub Release |
+| [Release](.github/workflows/release.yml) | versão nova na `main` ou tag `v*.*.*` | builda o `openharness.exe` no Windows (runtime embutido + Wails; sem `node.exe`) e publica na GitHub Release |
 
 Para lançar, suba `Version` em `internal/update/update.go` e faça merge na `main`: o workflow cria a tag `v<versão>`, builda e anexa o `openharness.exe`. Empurrar a tag manualmente (`git tag vX.Y.Z && git push origin vX.Y.Z`) também funciona.
 
@@ -104,7 +112,9 @@ O auto-update procura o asset exatamente chamado `openharness.exe`.
 
 ```
 main.go                 # janela Wails
-internal/sidecar/       # extrai zip+node, sobe dsh web
+internal/sidecar/       # extrai o zip, sobe dsh web no Node do sistema
+internal/prereq/        # tela de pré-requisitos (Node obrigatório, Git opcional)
+internal/nodejs/        # acha o node.exe (PATH, registro, instaladores) e confere a versão
 internal/update/        # check/apply via GitHub Releases
 internal/remote/        # túnel + QR
 frontend/dist/          # titlebar + iframe
