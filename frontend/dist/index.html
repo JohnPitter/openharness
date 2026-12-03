@@ -223,11 +223,14 @@
     }
     if (s.phase === 'extracting') {
       statusText.textContent = 'Extraindo o runtime (só na primeira execução de cada versão)…'
-      const pct = s.total ? Math.floor((100 * s.done) / s.total) : 0
-      statusProgress.hidden = !s.total
+      // done/total are omitted from the JSON while zero.
+      const done = s.done || 0
+      const total = s.total || 0
+      const pct = total ? Math.floor((100 * done) / total) : 0
+      statusProgress.hidden = !total
       statusProgress.firstElementChild.style.width = `${pct}%`
-      statusSub.textContent = s.total
-        ? `${fmtInt(s.done)} de ${fmtInt(s.total)} arquivos (${pct}%) · ${fmtDur(s.phaseMs)}`
+      statusSub.textContent = total
+        ? `${fmtInt(done)} de ${fmtInt(total)} arquivos (${pct}%) · ${fmtDur(s.phaseMs)}`
         : fmtDur(s.phaseMs)
       return
     }

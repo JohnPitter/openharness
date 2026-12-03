@@ -202,8 +202,8 @@ func TestParseProbe(t *testing.T) {
 // ExecProbe against the real node on this machine, when there is one.
 func TestExecProbeRealNode(t *testing.T) {
 	r := Finder{}.Resolve(context.Background())
-	if r.Status == StatusMissing {
-		t.Skip("no node.exe on this machine")
+	if r.Status == StatusMissing || r.Status == StatusBroken {
+		t.Skipf("no working node.exe on this machine: %+v", r)
 	}
 	if r.Version == "" || r.Arch == "" {
 		t.Fatalf("real probe returned %+v", r)

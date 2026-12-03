@@ -620,6 +620,9 @@ func (m *Manager) Start(ctx context.Context) (string, error) {
 	if m.Node == "" {
 		return "", fmt.Errorf("Node.js não encontrado: o harness precisa do Node do sistema")
 	}
+	// A sidecar left by a previous run of this data folder (the single-
+	// instance lock is per data folder, so it is not another live app's).
+	killRecordedSidecar(m.Root)
 	m.setPhase(PhaseStarting)
 	dir, err := m.ensureExtracted()
 	if err != nil {

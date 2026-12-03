@@ -94,6 +94,13 @@ pnpm --filter @deepseek-ai/dsh-web-frontend run build
 
 Pipeline do runtime, OAuth e cotas: [`AGENTS.md`](AGENTS.md).
 
+Variáveis de ambiente para testar sem tocar na instalação real:
+
+| Variável | Efeito |
+| --- | --- |
+| `OPENHARNESS_DATA_DIR` | Troca `%LOCALAPPDATA%\openharness` inteiro (runtime, dsh-home, WebView2, cloudflared e a trava de instância única) por outra pasta. Dá para rodar uma segunda cópia lado a lado. |
+| `OPENHARNESS_NODE_DIRS` | Lista de pastas (separadas por `;`) onde procurar o `node.exe`, no lugar de PATH, registro e pastas de instalador. Uma pasta vazia simula "Node não instalado" e mostra a tela de pré-requisitos. |
+
 | Workflow | Quando | O que faz |
 | --- | --- | --- |
 | [CI](.github/workflows/ci.yml) | push/PR | `go test` / `go vet` |

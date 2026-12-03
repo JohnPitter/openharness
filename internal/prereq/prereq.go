@@ -91,8 +91,9 @@ func (c Checker) Check(ctx context.Context) Report {
 	return rep
 }
 
-// CheckGit procura git.exe no PATH do processo, no PATH do registro e na
-// pasta padrão do Git for Windows. Opcional: não bloqueia a abertura.
+// CheckGit procura git.exe onde o sidecar vai procurar: PATH do processo e
+// PATH do registro (o sidecar recebe os dois). Uma pasta fora do PATH daria
+// "OK" aqui sem o harness achar o git. Opcional: não bloqueia a abertura.
 func CheckGit(ctx context.Context) Item {
 	it := Item{
 		ID:       "git",
@@ -104,7 +105,7 @@ func CheckGit(ctx context.Context) Item {
 	}
 	exe := findGit()
 	if exe == "" {
-		it.Detail = "git.exe não encontrado no PATH nem em Program Files\\Git"
+		it.Detail = "git.exe não encontrado no PATH (nem no PATH do Windows gravado no registro)"
 		return it
 	}
 	it.Path = exe
@@ -128,11 +129,7 @@ func findGit() string {
 	if runtime.GOOS == "windows" {
 		name = "git.exe"
 	}
-	extra := []string{}
-	if pf := syspath.Lookup("ProgramFiles"); pf != "" {
-		extra = append(extra, filepath.Join(pf, "Git", "cmd"))
-	}
-	for _, dir := range syspath.Merge(syspath.ProcessDirs(), syspath.RegistryDirs(), extra) {
+	for _, dir := range syspath.Merge(syspath.ProcessDirs(), syspath.RegistryDirs()) {
 		p := filepath.Join(dir, name)
 		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
 			return p
