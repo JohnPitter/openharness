@@ -578,32 +578,60 @@ func bootTimeoutReport(limit time.Duration, pid int, stderr string) string {
 // one PATH=. lsp-stdio resolveExecutable and the harness's own `node` children
 // use that PATH; the Node folder rides along because an app opened from
 // Explorer can have a PATH from before Node was installed.
+//
+// It also sets NoDefaultCurrentDirectoryInExePath=1: the harness runs tools and
+// the LSP with cwd = the open workspace, and cmd.exe (the .cmd shims, `cmd /c`)
+// would otherwise run a node.exe / node.bat / git.bat sitting at the root of
+// that repo before anything on PATH.
 func sidecarEnv(environ []string, first, last []string) []string {
 	oldPath := ""
-	out := make([]string, 0, len(environ)+1)
+	out := make([]string, 0, len(environ)+2)
 	for _, kv := range environ {
 		key, val, ok := strings.Cut(kv, "=")
 		if !ok {
 			out = append(out, kv)
 			continue
 		}
-		if isPathEnvKey(key) {
+		if envKeyIs(key, "PATH") {
 			if oldPath == "" {
 				oldPath = val
 			}
 			continue
 		}
+		if envKeyIs(key, EnvNoCwdExePath) {
+			continue
+		}
 		out = append(out, kv)
 	}
 	dirs := syspath.Merge(first, syspath.Split(oldPath), last)
-	return append(out, "PATH="+strings.Join(dirs, string(os.PathListSeparator)))
+	return append(out, "PATH="+strings.Join(dirs, string(os.PathListSeparator)), EnvNoCwdExePath+"=1")
 }
 
-func isPathEnvKey(key string) bool {
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(key, "PATH")
+// EnvNoCwdExePath turns off cmd.exe's current-directory-first executable search.
+const EnvNoCwdExePath = "NoDefaultCurrentDirectoryInExePath"
+
+// EnvNode carries the absolute path of the resolved Node to the sidecar's
+// children; the typescript-language-server shims run it instead of a bare
+// `node` (see scripts/stage-runtime.mjs writeLspShims).
+const EnvNode = "OPENHARNESS_NODE"
+
+// setEnv replaces every inherited key (case-insensitive on Windows) with one value.
+func setEnv(environ []string, key, val string) []string {
+	out := make([]string, 0, len(environ)+1)
+	for _, kv := range environ {
+		if k, _, ok := strings.Cut(kv, "="); ok && envKeyIs(k, key) {
+			continue
+		}
+		out = append(out, kv)
 	}
-	return key == "PATH"
+	return append(out, key+"="+val)
+}
+
+func envKeyIs(key, want string) bool {
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(key, want)
+	}
+	return key == want
 }
 
 var errStopped = errors.New("harness encerrado")
@@ -635,11 +663,13 @@ func (m *Manager) Start(ctx context.Context) (string, error) {
 	binPath := filepath.Join(runtimeDir, "lib", "bin.js")
 	// lsp-stdio resolveExecutable looks up typescript-language-server on PATH
 	// at preset mount. A Wails GUI often inherits a PATH without npm globals,
-	// so the extracted runtime's node_modules/.bin must come first; its shim
-	// runs `node`, which the Node folder right after it resolves.
+	// so the extracted runtime's node_modules/.bin must come first. Its shim
+	// runs OPENHARNESS_NODE (absolute, never looked up in the workspace cwd);
+	// the Node folder on PATH covers the harness's own bare `node` children.
 	env := sidecarEnv(append(os.Environ(),
 		"DSH_HOME="+filepath.Join(m.Root, "dsh-home"),
 	), []string{filepath.Join(runtimeDir, "node_modules", ".bin"), filepath.Dir(m.Node)}, m.ExtraPath)
+	env = setEnv(env, EnvNode, m.Node)
 	argv := []string{m.Node, binPath, "web", "--no-open", "--host", "127.0.0.1", "--port", "0"}
 	return m.launch(ctx, argv, runtimeDir, env)
 }

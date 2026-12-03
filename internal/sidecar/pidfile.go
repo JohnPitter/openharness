@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 )
 
 // pidFile registra o sidecar vivo (pid + instante de criação). Com o Node do
@@ -27,6 +29,28 @@ func forgetSidecar(root string) {
 	if root != "" {
 		_ = os.Remove(filepath.Join(root, pidFile))
 	}
+}
+
+// underRuntimeDir diz se path é um arquivo dentro de root\runtime\ ou de um
+// root\runtime-<stamp>\ (as árvores que o OpenHarness extrai). Arquivos
+// soltos em root, ou em qualquer outra pasta sob ele, não contam.
+func underRuntimeDir(path, root string) bool {
+	if path == "" || root == "" {
+		return false
+	}
+	p, r := filepath.Clean(path), filepath.Clean(root)
+	if runtime.GOOS == "windows" {
+		p, r = strings.ToLower(p), strings.ToLower(r)
+	}
+	rel, err := filepath.Rel(r, p)
+	if err != nil {
+		return false
+	}
+	parts := strings.SplitN(rel, string(filepath.Separator), 2)
+	if len(parts) < 2 || parts[1] == "" {
+		return false
+	}
+	return parts[0] == "runtime" || strings.HasPrefix(parts[0], "runtime-")
 }
 
 // killRecordedSidecar encerra a árvore do sidecar registrado se ele ainda for

@@ -126,6 +126,11 @@ internal/
                         a vida toda e o stderr guarda só 64 KiB), DSH_HOME isolado em
                         <dados>\dsh-home. PATH do sidecar: node_modules\.bin,
                         pasta do Node, PATH herdado, PATH do registro que faltar.
+                        Env do sidecar: `OPENHARNESS_NODE` (node.exe absoluto,
+                        usado pelos shims) e `NoDefaultCurrentDirectoryInExePath=1`
+                        (o cmd.exe não procura executável no cwd = workspace).
+                        `killSidecarNodes` só mata imagens sob
+                        <dados>\runtime\ e runtime-<stamp>\, nunca a base inteira
                         Boot: fase + tempo em `Status()`; aviso de lentidão
                         após 45 s com o fim do stderr; limite máximo de 10 min
                         com o processo vivo; morte antes da URL = erro com
@@ -184,8 +189,7 @@ pacotes workspace faltantes + `dsh-web-frontend/dist` → smoke do `dsh web` →
 zip determinístico por `tools/zipruntime`; nenhum `node.exe` é empacotado). Ele
 também fecha as dependências workspace (inclusive peers) que o deploy omite,
 gera shims relocáveis de `typescript-language-server` em `node_modules/.bin`
-(chamam `node`, que o sidecar resolve pela pasta do Node do sistema logo depois
-do `.bin` no PATH; sem eles nenhum preset com LSP cria sessão) e
+(fonte em `scripts/shims/`; sem eles nenhum preset com LSP cria sessão) e
 falha se algum pacote `@deepseek-ai/*` staged não resolver suas dependências.
 Os passos manuais abaixo descrevem o que ele faz.
 
@@ -371,6 +375,10 @@ go vet ./...  # lint
 
 - Primeira execução extrai o runtime para `%LOCALAPPDATA%\openharness\runtime`. Rebuilds do exe só extraem de novo se o conteúdo do runtime mudou (não o hash bruto do zip).
 - **Node.js do sistema (pré-requisito):** o exe não embute nem extrai `node.exe`. Faixa = `engines.node` do harness (`^24.22.3 || >=26.13.1`, x64; a linha 25 fica fora). Os addons nativos win32-x64 do runtime (sharp, koffi, node-pty, tree-sitter, sherpa-onnx, frame-forwarding, require-builtin) são N-API; o `node-addon-require-builtin` também referencia símbolos C++ do V8, carregados por delay-load com sondagem da versão em runtime (`napi-v9`, `node >=20`) — sem trava de major além do `engines`. Testado com 24.22.3; 26.x não verificado. Num upgrade do upstream, `TestEngineRangeMatchesHarness` falha se o `engines` mudar: ajuste `internal/nodejs` (`EngineRange`, `spans`, `Requirement`).
+- **Shim do LSP e o cwd do workspace:** o lsp-stdio sobe o `typescript-language-server.cmd` com `cwd` = workspace aberto (`packages/lsp/lsp-stdio/src/index.ts`), e o cmd.exe procura executável no diretório atual antes do PATH — um shim com `node` puro rodaria um `node.exe`/`node.bat` plantado na raiz do repo. Duas camadas: o shim (`scripts/shims/typescript-language-server.cmd`) roda `"%OPENHARNESS_NODE%"` (caminho absoluto exportado pelo sidecar; `node` puro só se a env faltar, e aí com `NoDefaultCurrentDirectoryInExePath=1` no próprio shim), e o `sidecarEnv` exporta `NoDefaultCurrentDirectoryInExePath=1` para todo filho. `internal/sidecar/lsp_shim_windows_test.go` planta um `node.bat` no workspace: o shim antigo o executa (controle), o novo não, com e sem a env.
+- **Windows ARM:** o exe é x64 e os addons nativos do runtime são win32-x64. Um Node **arm64** cai em **Arquitetura errada** (não carregaria sharp/koffi/node-pty); a tela mostra a dica `nodejs.ARMHint`: instalar o **Node x64**, que roda no Windows ARM por emulação. Com os dois instalados, a busca pula o arm64 e usa o x64. Não testado em hardware ARM.
+- **Instância única:** a trava é por pasta de dados (`datadir.LockKey`). Um `OPENHARNESS_DATA_DIR` que é a própria pasta padrão com outra grafia (maiúsculas, barra final, `/`, nome 8.3, junction/symlink — normalizado por `GetFinalPathNameByHandle`) usa a trava padrão; senão a segunda instância mataria o sidecar vivo da primeira (`killRecordedSidecar` no `Start`).
+- **Sondas com timeout real:** `node -p` e `git --version` usam `WaitDelay` (`nodejs.PipeGrace`, 2 s): um shim (Volta, Scoop) cujo filho herda o stdout e continua vivo não segura "Verificando…" além do limite.
 - **Tela de pré-requisitos:** antes do sidecar o app checa o que é obrigatório; faltando, mostra cada item (OK / Falta / Versão antiga / Arquitetura errada, versão achada x exigida, link oficial) e **Verificar novamente** refaz a busca sem reiniciar (o PATH do registro entra na busca, então instalar o Node com o app aberto funciona). Quem atualiza pelo auto-update sem Node cai nessa tela, não num erro.
 - **`OPENHARNESS_DATA_DIR`** redireciona a base inteira (runtime, dsh-home, webview, cloudflared, `sidecar.pid`) e separa o lock de instância única — para testar um exe sem tocar nos dados reais, ao lado do app de uso diário. **`OPENHARNESS_NODE_DIRS`** (pastas separadas por `;`) substitui toda a busca do Node (nem PATH, nem registro, nem pastas padrão): aponte para uma pasta vazia para ver a tela de pré-requisitos e copie um `node.exe` para lá antes de **Verificar novamente**.
 - **Boot lento:** o processo vivo não é morto em 120 s. A tela mostra a fase e o tempo; depois de 45 s avisa que está lento e mostra o fim do stderr; o limite máximo é 10 min (5× o antigo: folga para máquina carregada, sem esperar para sempre um sidecar travado). Morte antes da URL ou o limite viram erro com código de saída (NTSTATUS em hex) e as últimas linhas do stderr (tokens de URL mascarados).

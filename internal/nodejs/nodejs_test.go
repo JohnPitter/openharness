@@ -153,6 +153,35 @@ func TestResolveWrongArch(t *testing.T) {
 	}
 }
 
+// Windows ARM with only an arm64 Node: wrong arch, with the x64 hint. An x64
+// Node later on the search wins.
+func TestResolveArm64NodeOnWindowsArm(t *testing.T) {
+	if WantArch() != "x64" {
+		t.Skip("the hint is for the x64 exe")
+	}
+	f, _ := fakeFinder(nil, []string{`C:\arm`}, nil, map[string]fakeNode{
+		`C:\arm`: {version: "v24.22.3", arch: "arm64"},
+	})
+	r := f.Resolve(context.Background())
+	if r.Status != StatusArch || r.Hint != ARMHint || !strings.Contains(r.Hint, "x64") {
+		t.Fatalf("got %+v", r)
+	}
+	f, _ = fakeFinder(nil, []string{`C:\arm`, `C:\x64`}, nil, map[string]fakeNode{
+		`C:\arm`: {version: "v24.22.3", arch: "arm64"},
+		`C:\x64`: {version: "v24.22.3", arch: "x64"},
+	})
+	if r := f.Resolve(context.Background()); !r.OK() || r.Hint != "" {
+		t.Fatalf("x64 node after arm64 one: %+v", r)
+	}
+	// Other arch mismatches get no ARM hint.
+	f, _ = fakeFinder(nil, []string{`C:\x86`}, nil, map[string]fakeNode{
+		`C:\x86`: {version: "v24.22.3", arch: "ia32"},
+	})
+	if r := f.Resolve(context.Background()); r.Status != StatusArch || r.Hint != "" {
+		t.Fatalf("ia32: %+v", r)
+	}
+}
+
 func TestResolveBrokenNode(t *testing.T) {
 	f, _ := fakeFinder(nil, []string{`C:\bad`}, nil, map[string]fakeNode{
 		`C:\bad`: {err: errors.New("exit status 3221225781")},

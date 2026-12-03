@@ -84,6 +84,8 @@
   #prereq .kv { margin-top: 4px; }
   #prereq .kv code { font-family: Consolas, 'Cascadia Mono', monospace; font-size: 12px; word-break: break-all; }
   #prereq .why { margin-top: 4px; color: var(--muted); font-size: 12px; }
+  #prereq .hint { margin-top: 8px; padding: 8px 10px; border-left: 3px solid #3b82f6; border-radius: 4px;
+    background: rgba(59, 130, 246, 0.10); font-size: 13px; line-height: 1.45; }
   #prereq .download { flex: none; color: var(--accent); font-size: 13px; text-decoration: none; margin-top: 1px; }
   #prereq .download:hover { text-decoration: underline; }
   #prereq .actions { display: flex; align-items: center; gap: 12px; margin-top: 22px; }
@@ -305,6 +307,7 @@
     }
     if (it.want) line('kv', `Exigido: ${it.want}`)
     if (it.detail && it.status !== 'ok') line('why', it.detail)
+    if (it.hint && it.status !== 'ok') line('hint', it.hint)
     li.append(badge, body)
     if (it.url && it.status !== 'ok') {
       const a = document.createElement('a')

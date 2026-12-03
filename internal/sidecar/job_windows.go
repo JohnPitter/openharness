@@ -6,8 +6,6 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"strings"
 	"syscall"
 	"unsafe"
 
@@ -233,26 +231,13 @@ func processImagePath(pid uint32) string {
 	return windows.UTF16ToString(buf[:n])
 }
 
-func pathUnderRoot(path, root string) bool {
-	if path == "" || root == "" {
-		return false
-	}
-	p := strings.ToLower(filepath.Clean(path))
-	r := strings.ToLower(filepath.Clean(root))
-	if p == r {
-		return true
-	}
-	if !strings.HasSuffix(r, string(os.PathSeparator)) {
-		r += string(os.PathSeparator)
-	}
-	return strings.HasPrefix(p, r)
-}
-
-// killSidecarNodes encerra qualquer processo cujo executável vive sob Root
-// (helpers extraídos do runtime, como ripgrep; até a 0.3.x também o node.exe
-// embutido). Sem isso o overlay/unlink falha com Access is denied, e o fechar
-// da janela deixa órfãos. O sidecar em si (Node do sistema) sai pelo job
-// object e por killRecordedSidecar.
+// killSidecarNodes encerra qualquer processo cujo executável vive numa pasta
+// de runtime sob Root (runtime\ e runtime-<stamp>\: helpers extraídos, como
+// ripgrep; até a 0.3.x também o node.exe embutido). Sem isso o overlay/unlink
+// falha com Access is denied, e o fechar da janela deixa órfãos. Nunca a base
+// inteira: com OPENHARNESS_DATA_DIR=C:\ isso mataria qualquer processo do
+// disco. O sidecar em si (Node do sistema) sai pelo job object e por
+// killRecordedSidecar.
 func killSidecarNodes(root string) {
 	if root == "" {
 		return
@@ -265,7 +250,7 @@ func killSidecarNodes(root string) {
 	var pe windows.ProcessEntry32
 	pe.Size = uint32(unsafe.Sizeof(pe))
 	for err := windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
-		if pathUnderRoot(processImagePath(pe.ProcessID), root) {
+		if underRuntimeDir(processImagePath(pe.ProcessID), root) {
 			terminatePID(pe.ProcessID)
 		}
 	}

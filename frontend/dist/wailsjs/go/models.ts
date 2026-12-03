@@ -65,6 +65,7 @@ export namespace prereq {
 	    want?: string;
 	    purpose: string;
 	    detail?: string;
+	    hint?: string;
 	    url: string;
 	
 	    static createFrom(source: any = {}) {
@@ -82,6 +83,7 @@ export namespace prereq {
 	        this.want = source["want"];
 	        this.purpose = source["purpose"];
 	        this.detail = source["detail"];
+	        this.hint = source["hint"];
 	        this.url = source["url"];
 	    }
 	}

@@ -43,6 +43,22 @@ func TestCheckOutdatedNodeShowsFoundAndWanted(t *testing.T) {
 	}
 }
 
+// Windows ARM with an arm64 Node: the item blocks and carries the x64 hint.
+func TestCheckArm64NodeCarriesHint(t *testing.T) {
+	if nodejs.WantArch() != "x64" {
+		t.Skip("the hint is for the x64 exe")
+	}
+	f := finderWith("v24.22.3")
+	f.Probe = func(_ context.Context, exe string) (nodejs.Probe, error) {
+		return nodejs.Probe{Version: "v24.22.3", Arch: "arm64", ExecPath: exe}, nil
+	}
+	rep := Checker{Node: f, Git: noGit}.Check(context.Background())
+	it := rep.Items[0]
+	if rep.OK || it.Status != nodejs.StatusArch || it.Hint != nodejs.ARMHint || it.Found != "24.22.3 (arm64)" {
+		t.Fatalf("got %+v", it)
+	}
+}
+
 // Git is optional: missing Git never blocks the harness.
 func TestCheckOptionalGitDoesNotBlock(t *testing.T) {
 	rep := Checker{Node: finderWith("v24.22.3"), Git: noGit}.Check(context.Background())

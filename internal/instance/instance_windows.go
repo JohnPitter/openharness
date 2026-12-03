@@ -5,7 +5,6 @@ package instance
 import (
 	"crypto/sha1"
 	"encoding/hex"
-	"strings"
 
 	"golang.org/x/sys/windows"
 
@@ -17,13 +16,17 @@ const mutexName = "Local\\OpenHarness"
 var held windows.Handle
 
 // lockName separa a instância única por pasta de dados: um exe de teste com
-// OPENHARNESS_DATA_DIR abre ao lado do OpenHarness de uso diário.
+// OPENHARNESS_DATA_DIR abre ao lado do OpenHarness de uso diário. Um override
+// que é a própria pasta padrão (outra grafia) usa a trava padrão.
 func lockName() string {
-	dir := datadir.Override()
-	if dir == "" {
+	return lockNameFor(datadir.LockKey())
+}
+
+func lockNameFor(key string) string {
+	if key == "" {
 		return mutexName
 	}
-	sum := sha1.Sum([]byte(strings.ToLower(dir)))
+	sum := sha1.Sum([]byte(key))
 	return mutexName + "-" + hex.EncodeToString(sum[:6])
 }
 

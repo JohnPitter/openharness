@@ -219,9 +219,15 @@ async function verifyDependencies(modules) {
 }
 
 // lsp-stdio resolves `typescript-language-server` on PATH when a preset mounts;
-// the sidecar puts node_modules/.bin first on PATH and the system Node's folder
-// right after it. pnpm's own shims point into the build machine's store, so
-// write relocatable ones that run the staged CLI with that `node`.
+// the sidecar puts node_modules/.bin first on PATH. pnpm's own shims point into
+// the build machine's store, so write relocatable ones that run the staged CLI.
+//
+// The LSP runs with cwd = the open workspace, and cmd.exe looks in the current
+// directory before PATH: a bare `node` would run a node.exe / node.bat sitting
+// at the root of whatever repo is open. So the shim runs the absolute Node the
+// sidecar resolved (OPENHARNESS_NODE, exported by the shell) and, for the bare
+// `node` fallback (env missing, e.g. a hand-run shim), turns that lookup off
+// with NoDefaultCurrentDirectoryInExePath (the sidecar exports it too).
 async function writeLspShims(modules) {
   for (const required of ['typescript-language-server/lib/cli.mjs', 'typescript/package.json']) {
     if (!existsSync(join(modules, ...required.split('/')))) {
@@ -230,19 +236,13 @@ async function writeLspShims(modules) {
   }
   const bin = join(modules, '.bin')
   await mkdir(bin, { recursive: true })
-  await writeFile(join(bin, 'typescript-language-server.cmd'), [
-    '@ECHO off',
-    'node "%~dp0..\\typescript-language-server\\lib\\cli.mjs" %*',
-    '',
-  ].join('\r\n'))
-  const sh = join(bin, 'typescript-language-server')
-  await writeFile(sh, [
-    '#!/bin/sh',
-    'dir=$(dirname "$0")',
-    'exec node "$dir/../typescript-language-server/lib/cli.mjs" "$@"',
-    '',
-  ].join('\n'), { mode: 0o755 })
-  log('wrote node_modules/.bin/typescript-language-server shims')
+  // The shim sources live in scripts/shims (internal/sidecar's lsp shim test
+  // runs the same .cmd against a planted node.bat).
+  const shims = join(dirname(fileURLToPath(import.meta.url)), 'shims')
+  const lines = async name => (await readFile(join(shims, name), 'utf8')).split(/\r?\n/)
+  await writeFile(join(bin, 'typescript-language-server.cmd'), (await lines('typescript-language-server.cmd')).join('\r\n'))
+  await writeFile(join(bin, 'typescript-language-server'), (await lines('typescript-language-server')).join('\n'), { mode: 0o755 })
+  log('wrote node_modules/.bin/typescript-language-server shims (OPENHARNESS_NODE, no cwd lookup)')
 }
 
 async function smoke() {

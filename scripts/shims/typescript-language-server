@@ -1,0 +1,5 @@
+#!/bin/sh
+# Relocatable shim written into the staged runtime's node_modules/.bin by
+# scripts/stage-runtime.mjs; runs the Node the OpenHarness sidecar resolved.
+dir=$(dirname "$0")
+exec "${OPENHARNESS_NODE:-node}" "$dir/../typescript-language-server/lib/cli.mjs" "$@"

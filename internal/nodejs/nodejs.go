@@ -138,8 +138,16 @@ type Result struct {
 	Arch     string
 	Source   string // de onde veio o candidato escolhido/mostrado
 	Detail   string // causa quando não OK
+	Hint     string // o que fazer, quando há um caminho conhecido (ex.: ARM)
 	Searched int    // quantas pastas foram olhadas
 }
+
+// ARMHint aparece quando o Node achado é arm64 (Windows ARM). O exe é x64 e
+// os addons nativos do runtime são win32-x64: não carregam num Node arm64,
+// mas o Node x64 roda no Windows ARM por emulação.
+const ARMHint = "Windows ARM: instale o Node.js x64 (no site, Windows Installer x64). Ele roda no ARM por emulação. " +
+	"O Node arm64 não serve: os módulos nativos do runtime (sharp, koffi, node-pty) só existem em x64. " +
+	"Se o Node x64 e o arm64 ficarem instalados juntos, o OpenHarness escolhe o x64 sozinho."
 
 // OK diz se o Node achado serve.
 func (r Result) OK() bool { return r.Status == StatusOK }
@@ -275,6 +283,9 @@ func (f Finder) Resolve(ctx context.Context) Result {
 		case p.Arch != want:
 			res.Status = StatusArch
 			res.Detail = fmt.Sprintf("Node %s em %s é %s; o OpenHarness precisa do Node %s", v, real, p.Arch, want)
+			if p.Arch == "arm64" && want == "x64" {
+				res.Hint = ARMHint
+			}
 		default:
 			res.Status = StatusOK
 			res.Searched = len(dirs)
@@ -302,6 +313,12 @@ func (f Finder) Resolve(ctx context.Context) Result {
 // probeTimeout cobre uma máquina carregada: o node responde em ~100 ms normalmente.
 const probeTimeout = 20 * time.Second
 
+// PipeGrace limita quanto Output espera pelo stdout depois que o processo
+// sai (ou o timeout vence). Um shim (Volta, git do Scoop) cujo filho herdou o
+// stdout e continua vivo seguraria o pipe aberto e travaria "Verificando…"
+// além de qualquer timeout.
+const PipeGrace = 2 * time.Second
+
 // ExecProbe roda `node -p` uma vez para ler versão, arquitetura e execPath
 // (o execPath resolve shims como o do Volta para o node.exe real).
 func ExecProbe(ctx context.Context, exe string) (Probe, error) {
@@ -310,9 +327,15 @@ func ExecProbe(ctx context.Context, exe string) (Probe, error) {
 	cmd := exec.CommandContext(ctx, exe, "-p", "JSON.stringify([process.version,process.arch,process.execPath])")
 	hideWindow(cmd)
 	cmd.Env = append(os.Environ(), "NODE_OPTIONS=")
+	cmd.WaitDelay = PipeGrace
 	out, err := cmd.Output()
 	if ctx.Err() == context.DeadlineExceeded {
 		return Probe{}, fmt.Errorf("sem resposta em %s", probeTimeout)
+	}
+	// The process exited 0 and only a leftover child kept the pipe open:
+	// what it printed is still the answer.
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
 	}
 	if err != nil {
 		var ee *exec.ExitError

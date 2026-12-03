@@ -9,6 +9,7 @@ package prereq
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,6 +38,7 @@ type Item struct {
 	Want     string `json:"want,omitempty"`
 	Purpose  string `json:"purpose"`
 	Detail   string `json:"detail,omitempty"`
+	Hint     string `json:"hint,omitempty"` // o que fazer (ex.: Node x64 no Windows ARM)
 	URL      string `json:"url"`
 }
 
@@ -66,6 +68,7 @@ func (c Checker) Check(ctx context.Context) Report {
 		Want:     nodejs.Requirement + " (" + nodejs.WantArch() + ")",
 		Purpose:  "Roda o DeepSeek Harness. O OpenHarness não traz mais um Node próprio.",
 		Detail:   node.Detail,
+		Hint:     node.Hint,
 		URL:      nodejs.DownloadURL,
 	}
 	if node.Version != "" {
@@ -95,6 +98,10 @@ func (c Checker) Check(ctx context.Context) Report {
 // PATH do registro (o sidecar recebe os dois). Uma pasta fora do PATH daria
 // "OK" aqui sem o harness achar o git. Opcional: não bloqueia a abertura.
 func CheckGit(ctx context.Context) Item {
+	return checkGitAt(ctx, findGit())
+}
+
+func checkGitAt(ctx context.Context, exe string) Item {
 	it := Item{
 		ID:       "git",
 		Name:     "Git",
@@ -103,7 +110,6 @@ func CheckGit(ctx context.Context) Item {
 		Purpose:  "Opcional. Sem ele o harness abre, mas o resumo de alterações do workspace e plugins instalados de repositório Git ficam indisponíveis.",
 		URL:      "https://git-scm.com/downloads/win",
 	}
-	exe := findGit()
 	if exe == "" {
 		it.Detail = "git.exe não encontrado no PATH (nem no PATH do Windows gravado no registro)"
 		return it
@@ -113,7 +119,11 @@ func CheckGit(ctx context.Context) Item {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, "--version")
 	hideWindow(cmd)
+	cmd.WaitDelay = nodejs.PipeGrace
 	out, err := cmd.Output()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil // saiu com 0; só um filho segurava o pipe
+	}
 	if err != nil {
 		it.Status = nodejs.StatusBroken
 		it.Detail = "git --version falhou: " + err.Error()
